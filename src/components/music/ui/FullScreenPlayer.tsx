@@ -170,7 +170,7 @@ export function FullScreenPlayer({
   duration,
   volume: _volume,
   playbackSpeed = 1,
-  playlistName = "My Favourites",
+  playlistName = "Now Playing",
   shuffle = false,
   repeatMode = "off",
   onToggleShuffle,
@@ -449,7 +449,7 @@ export function FullScreenPlayer({
             <p className="text-xs sm:text-sm font-semibold tracking-wide text-[#211536] dark:text-foreground">
               Now Playing
             </p>
-            <p className="text-[11px] font-normal text-[#746A85] dark:text-muted-foreground truncate max-w-[200px] mt-0.5">
+            <p className="text-[11px] font-normal text-[#746A85] dark:text-muted-foreground truncate max-w-[240px] sm:max-w-xs mt-0.5">
               {playlistName}
             </p>
           </div>

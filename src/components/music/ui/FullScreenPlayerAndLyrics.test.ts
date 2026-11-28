@@ -47,6 +47,32 @@ describe("FullScreenPlayer (Now Playing Screen)", () => {
     expect(html).toContain("dark:text-white");
   });
 
+  it("renders the playback source label beneath Now Playing (e.g. Daily Mix, Fresh Mix, Made For You, Explore)", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(FullScreenPlayer, {
+        track: sampleTrack,
+        isPlaying: true,
+        liked: false,
+        position: 45,
+        duration: 225,
+        volume: 1,
+        canNext: true,
+        canPrevious: true,
+        playlistName: "Daily Mix",
+        onTogglePlay: vi.fn(),
+        onToggleLike: vi.fn(),
+        onNext: vi.fn(),
+        onPrevious: vi.fn(),
+        onSeek: vi.fn(),
+        onVolumeChange: vi.fn(),
+        onClose: vi.fn(),
+      })
+    );
+
+    expect(html).toContain("Now Playing");
+    expect(html).toContain("Daily Mix");
+  });
+
   it("renders animated music symbols (♪ ♫ ♬), glowing particles, and ambient waves across the full screen", () => {
     const htmlPlaying = renderToStaticMarkup(
       React.createElement(FullScreenPlayer, {

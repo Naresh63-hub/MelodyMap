@@ -34,7 +34,7 @@ type Props = {
   onMoveMany: (fromId: string, toId: string, trackIds: string[]) => void;
   onAddToQueue: (tracks: Track[]) => void;
   onReorder: (id: string, from: number, to: number) => void;
-  onPlay: (tracks: Track[], index: number) => void;
+  onPlay: (tracks: Track[], index: number, playlistName?: string) => void;
 };
 
 export function PlaylistsPanel({
@@ -134,7 +134,7 @@ export function PlaylistsPanel({
                   size="sm"
                   className="ml-auto"
                   disabled={open.tracks.length === 0}
-                  onClick={() => onPlay(open.tracks, 0)}
+                  onClick={() => onPlay(open.tracks, 0, open.name)}
                 >
                   <Play className="mr-1.5 h-4 w-4" />
                   Play all
@@ -265,7 +265,7 @@ export function PlaylistsPanel({
                         </span>
                         <button
                           type="button"
-                          onClick={() => onPlay(open.tracks, index)}
+                          onClick={() => onPlay(open.tracks, index, open.name)}
                           className="relative h-11 w-16 shrink-0 overflow-hidden rounded-lg bg-muted"
                           aria-label={`Play ${track.title}`}
                         >
@@ -285,7 +285,7 @@ export function PlaylistsPanel({
                         </button>
                         <button
                           type="button"
-                          onClick={() => onPlay(open.tracks, index)}
+                          onClick={() => onPlay(open.tracks, index, open.name)}
                           className="min-w-0 flex-1 text-left"
                         >
                           <p

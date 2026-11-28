@@ -177,7 +177,7 @@ import {
   type SessionContext,
 } from "@/lib/context-engine";
 import { telemetry, TrackProgressTracker } from "@/lib/telemetry";
-import { tagTrackSource, getTrackSource } from "@/lib/rec-source";
+import { tagTrackSource, getTrackSource, formatPlaybackSource } from "@/lib/rec-source";
 import { initRecMetrics, recordLanguageFeatureStd, computeBatchLanguageStd } from "@/lib/rec-metrics";
 import { sortByScoreWithMovieTieBreaker } from "@/lib/bandit-policy";
 import { extractTasteArtists, interleaveTasteTracks } from "@/lib/autodj-taste-mix";
@@ -786,6 +786,7 @@ function savePodcastResumePosition(trackId: string, pos: number) {
     [mix, replayTracks, mixTracks],
   );
   const current = queue[index];
+  const [currentPlaybackSource, setCurrentPlaybackSource] = useState<string | undefined>();
   const currentRef = useRef<Track | undefined>(undefined);
   currentRef.current = current;
   const previousTrackRef = useRef<Track | null>(null);
@@ -803,6 +804,10 @@ function savePodcastResumePosition(trackId: string, pos: number) {
   dailyMixTracksRef.current = dailyMixTracks;
   const likedIds = useMemo(() => new Set(likes.map((t) => t.id)), [likes]);
   const dislikedIds = useMemo(() => new Set(dislikes.map((t) => t.id)), [dislikes]);
+  const activePlaybackSource = useMemo(() => {
+    const source = (current ? getTrackSource(current.id) : undefined) || currentPlaybackSource;
+    return formatPlaybackSource(source, current, tab);
+  }, [current, currentPlaybackSource, tab]);
   // Session-scoped feed freshness (never persisted across browser reloads):
   // tracks shown in feeds this session, plus recently-played and liked tracks.
   // Guarantees songs already displayed earlier in the SAME session never appear again on refresh.
@@ -1404,6 +1409,7 @@ function savePodcastResumePosition(trackId: string, pos: number) {
       sleepTimerService.resetExpired();
 
       if (source) {
+        setCurrentPlaybackSource(source);
         tagTrackSource([track], source);
         if (surroundingQueue && surroundingQueue.length > 0) {
           tagTrackSource(surroundingQueue, source);
@@ -1414,7 +1420,7 @@ function savePodcastResumePosition(trackId: string, pos: number) {
           curTab === "search"
             ? "search"
             : curTab === "library" || curTab === "likes" || curTab === "downloads"
-              ? "library"
+              ? (curTab === "likes" ? "likes" : curTab === "downloads" ? "downloads" : "library")
               : curTab === "history"
                 ? "history"
                 : curTab === "playlists"
@@ -1423,11 +1429,15 @@ function savePodcastResumePosition(trackId: string, pos: number) {
                     ? "languages"
                     : undefined;
         if (fallbackSource) {
+          setCurrentPlaybackSource(fallbackSource);
           tagTrackSource([track], fallbackSource);
           if (surroundingQueue && surroundingQueue.length > 0) {
             tagTrackSource(surroundingQueue, fallbackSource);
           }
         }
+      } else {
+        const existingSource = getTrackSource(track.id);
+        if (existingSource) setCurrentPlaybackSource(existingSource);
       }
 
       // Hard rule: music tracks known to exceed 10 minutes (600s) cannot enter single-track playback.
@@ -1504,6 +1514,7 @@ function savePodcastResumePosition(trackId: string, pos: number) {
       const target = tracks[startIndex] || tracks[0];
       if (target) {
         if (source) {
+          setCurrentPlaybackSource(source);
           tagTrackSource(tracks, source);
         }
         playSong(target, tracks, source);
@@ -4455,7 +4466,8 @@ function savePodcastResumePosition(trackId: string, pos: number) {
     (ep: PodcastEpisode, allEpisodes: PodcastEpisode[], idx: number) => {
       const tracks = allEpisodes.map(episodeToTrack);
       const target = tracks[idx] || episodeToTrack(ep);
-      playSong(target, tracks, "podcasts");
+      const podcastSource = ep.podcastTitle ? `podcasts:${ep.podcastTitle}` : "podcasts";
+      playSong(target, tracks, podcastSource);
     },
     [playSong],
   );
@@ -4464,7 +4476,8 @@ function savePodcastResumePosition(trackId: string, pos: number) {
     (chapter: StoryChapter, series: StorySeries) => {
       const tracks = series.chapters.map((ch) => chapterToTrack(ch, series));
       const target = chapterToTrack(chapter, series);
-      playSong(target, tracks, "story");
+      const storySource = series.title ? `story:${series.title}` : "story";
+      playSong(target, tracks, storySource);
     },
     [playSong],
   );
@@ -5311,14 +5324,16 @@ function savePodcastResumePosition(trackId: string, pos: number) {
                           } else if (current && moodTracks.some((t) => t.id === current?.id)) {
                             play();
                           } else {
-                            startQueue(moodTracks, 0, "mood");
+                            const moodSource = selectedMood ? `mood:${selectedMood.label}` : "mood";
+                            startQueue(moodTracks, 0, moodSource);
                           }
                         }
                       }}
                       onShuffle={() => {
                         if (moodTracks.length > 0) {
                           const shuffled = [...moodTracks].sort(() => Math.random() - 0.5);
-                          startQueue(shuffled, 0, "mood");
+                          const moodSource = selectedMood ? `mood:${selectedMood.label}` : "mood";
+                          startQueue(shuffled, 0, moodSource);
                         }
                       }}
                       onPlayTrack={(track, i) => {
@@ -5330,7 +5345,8 @@ function savePodcastResumePosition(trackId: string, pos: number) {
                           }
                           return;
                         }
-                        startQueue(moodTracks, i, "mood");
+                        const moodSource = selectedMood ? `mood:${selectedMood.label}` : "mood";
+                        startQueue(moodTracks, i, moodSource);
                       }}
                       onToggleLike={handleToggleLike}
                       onToggleDislike={handleToggleDislike}
@@ -5426,7 +5442,14 @@ function savePodcastResumePosition(trackId: string, pos: number) {
                             }
                             return;
                           }
-                          const source = getTrackSource(track.id) ?? (sectionTracks === dailyMixTracks ? "daily-mix" : sectionTracks === freshVoicesTracks ? "discover" : "made-for-you");
+                          const source =
+                            sectionTracks === dailyMixTracks
+                              ? "daily-mix"
+                              : sectionTracks === freshVoicesTracks
+                                ? "discover"
+                                : sectionTracks === offlineMix
+                                  ? "offline-mix"
+                                  : "made-for-you";
                           startQueue(sectionTracks, i, source);
                         }}
                         onToggleLike={handleToggleLike}
@@ -5518,12 +5541,11 @@ function savePodcastResumePosition(trackId: string, pos: number) {
                       return;
                     }
                     const source =
-                      getTrackSource(track.id) ??
-                      (sectionTracks === trendingList
+                      sectionTracks === trendingList
                         ? "trending"
                         : sectionTracks === oldSongsList
                           ? "old-songs"
-                          : "new-releases");
+                          : "new-releases";
                     startQueue(sectionTracks, i, source);
                   }}
                   onOpenOptions={(t) => setOptionsTrack(t)}
@@ -5688,7 +5710,10 @@ function savePodcastResumePosition(trackId: string, pos: number) {
                 onMoveMany={moveTracksToPlaylist}
                 onAddToQueue={enqueue}
                 onReorder={reorderPlaylist}
-                onPlay={(tracks, i) => startQueue(tracks, i, "playlist")}
+                onPlay={(tracks, i, plName) => {
+                  const plSource = plName ? `playlist:${plName}` : "playlist";
+                  startQueue(tracks, i, plSource);
+                }}
               />
               </div>
             )}
@@ -5864,7 +5889,15 @@ function savePodcastResumePosition(trackId: string, pos: number) {
                       }
                       return;
                     }
-                    startQueue(visible, i, tab === "history" ? "history" : "library");
+                    const source =
+                      tab === "history"
+                        ? "history"
+                        : tab === "likes"
+                          ? "likes"
+                          : tab === "downloads"
+                            ? "downloads"
+                            : "library";
+                    startQueue(visible, i, source);
                   }}
                   onToggleLike={handleToggleLike}
                   onToggleDislike={(track) => {
@@ -5979,7 +6012,7 @@ function savePodcastResumePosition(trackId: string, pos: number) {
             duration={player.duration}
             volume={volume}
             playbackSpeed={player.playbackSpeed}
-            playlistName={tab === "stories" ? "Audio Stories" : tab === "podcasts" ? "Podcasts" : tab === "languages" ? "Languages" : "My Favourites"}
+            playlistName={activePlaybackSource}
             shuffle={shuffle}
             repeatMode={repeatMode}
             onToggleShuffle={toggleShuffle}
