@@ -289,7 +289,8 @@ function MusicApp() {
         return;
       }
       const isGuest = safeStorage.getItem("melodymap.guest_mode") === "true";
-      if (!auth.userId && !isGuest) {
+      const hasCachedAuth = Boolean(safeStorage.getItem("melodymap.cached_auth.v1"));
+      if (!auth.userId && !isGuest && !hasCachedAuth) {
         void navigate({ to: "/auth", replace: true });
       }
     }

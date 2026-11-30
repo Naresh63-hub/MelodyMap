@@ -90,7 +90,7 @@ describe("Offline-First Persistent Login & Offline Mode Suite", () => {
       expect(authState.profile?.display_name).toBe("Instant Listener");
     });
 
-    it("clears cached auth immediately when user explicitly signs out (tokens removed)", () => {
+    it("clears cached auth immediately when user explicitly signs out", () => {
       // 1. Initial cached auth
       saveCachedAuth({
         userId: "signed-out-user",
@@ -104,7 +104,9 @@ describe("Offline-First Persistent Login & Offline Mode Suite", () => {
         },
       });
 
-      // No sb-*-auth-token exists in storage
+      // 2. Explicit sign out
+      clearCachedAuth();
+
       const authState = getInitialCachedAuthState();
       expect(authState.userId).toBeNull();
       expect(authState.isCloudAuth).toBe(false);

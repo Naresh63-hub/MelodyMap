@@ -46,92 +46,64 @@ export function getInitialCachedAuthState(): {
   try {
     const isOffline = typeof navigator !== "undefined" && navigator.onLine === false;
 
-    // Check if any Supabase auth token exists in storage
-    let hasSupabaseToken = false;
-    let foundSession: any = null;
-    let foundUser: any = null;
-    let foundIsExpired = false;
+    // 1. Dedicated persistent cached auth record (primary offline resilience)
+    const rawCached = safeStorage.getItem(CACHED_AUTH_STORAGE_KEY);
+    if (rawCached) {
+      try {
+        const parsed = JSON.parse(rawCached);
+        if (parsed && typeof parsed === "object" && parsed.userId) {
+          return {
+            userId: parsed.userId,
+            isCloudAuth: Boolean(parsed.isCloudAuth),
+            email: parsed.email || null,
+            profile: parsed.profile || null,
+          };
+        }
+      } catch {}
+    }
 
+    // 2. Scan Supabase session tokens
     const len = safeStorage.length || 0;
     for (let i = 0; i < len; i++) {
       const k = safeStorage.key(i);
       if (k && k.startsWith("sb-") && k.endsWith("-auth-token")) {
-        hasSupabaseToken = true;
         const raw = safeStorage.getItem(k);
         if (raw) {
           try {
             const parsed = JSON.parse(raw);
             const session = parsed?.currentSession || parsed;
-            if (session?.user?.id) {
-              foundSession = session;
-              foundUser = session.user;
-              const expiresAt = session.expires_at;
-              foundIsExpired = expiresAt ? expiresAt * 1000 < Date.now() : false;
-              break;
-            }
-          } catch {}
-        }
-      }
-    }
+            const user = session?.user;
+            const expiresAt = session?.expires_at;
+            const isExpired = expiresAt ? expiresAt * 1000 < Date.now() : false;
+            const hasRefreshToken = Boolean(session?.refresh_token);
 
-    // If no Supabase token exists at all (e.g. user logged out or never logged in):
-    if (!hasSupabaseToken) {
-      clearCachedAuth();
-    } else {
-      // 1. Check dedicated persistent cached auth record if session token exists
-      const rawCached = safeStorage.getItem(CACHED_AUTH_STORAGE_KEY);
-      if (rawCached) {
-        try {
-          const parsed = JSON.parse(rawCached);
-          if (parsed && typeof parsed === "object" && parsed.userId) {
-            const hasRefreshToken = Boolean(foundSession?.refresh_token);
-            // Trust cached auth when offline, when token not expired, or when a refresh_token is present
-            if (!foundIsExpired || isOffline || hasRefreshToken) {
+            // Trust session if: not expired, or device is offline, or refresh token is available
+            const shouldTrustSession = user?.id && (!isExpired || isOffline || hasRefreshToken);
+
+            if (shouldTrustSession) {
+              const isAnonymous = Boolean(user.is_anonymous);
+              const userProvider = user.app_metadata?.provider || (isAnonymous ? "anonymous" : "email");
+              const displayName =
+                user.user_metadata?.["display_name"] ||
+                user.user_metadata?.["full_name"] ||
+                user.email?.split("@")[0] ||
+                "Listener";
+              const profileObj: Profile = {
+                id: user.id,
+                display_name: displayName,
+                avatar_url: user.user_metadata?.["avatar_url"] || null,
+                email: user.email || null,
+                provider: userProvider,
+              };
+
               return {
-                userId: parsed.userId,
-                isCloudAuth: Boolean(parsed.isCloudAuth),
-                email: parsed.email || null,
-                profile: parsed.profile || null,
+                userId: user.id,
+                isCloudAuth: !isAnonymous,
+                email: user.email || null,
+                profile: profileObj,
               };
             }
-          }
-        } catch {}
-      }
-
-      // 2. Scan Supabase session tokens
-      if (foundUser?.id) {
-        const hasRefreshToken = Boolean(foundSession?.refresh_token);
-        const shouldTrustSession = !foundIsExpired || isOffline || hasRefreshToken;
-
-        if (shouldTrustSession) {
-          const isAnonymous = Boolean(foundUser.is_anonymous);
-          const userProvider = foundUser.app_metadata?.provider || (isAnonymous ? "anonymous" : "email");
-          const displayName =
-            foundUser.user_metadata?.display_name ||
-            foundUser.user_metadata?.full_name ||
-            foundUser.email?.split("@")[0] ||
-            "Listener";
-          const profileObj: Profile = {
-            id: foundUser.id,
-            display_name: displayName,
-            avatar_url: foundUser.user_metadata?.avatar_url || null,
-            email: foundUser.email || null,
-            provider: userProvider,
-          };
-
-          saveCachedAuth({
-            userId: foundUser.id,
-            isCloudAuth: !isAnonymous,
-            email: foundUser.email || null,
-            profile: profileObj,
-          });
-
-          return {
-            userId: foundUser.id,
-            isCloudAuth: !isAnonymous,
-            email: foundUser.email || null,
-            profile: profileObj,
-          };
+          } catch {}
         }
       }
     }
@@ -281,29 +253,21 @@ export function useAuth() {
         });
         await fetchProfile(session.user);
       } else {
-        // If event is explicit SIGNED_OUT, clear cached auth
-        if (event === "SIGNED_OUT") {
-          clearCachedAuth();
-          safeStorage.removeItem("melodymap.guest_mode");
-          safeStorage.removeItem("melodymap.local_user");
-          setUserId(null);
-          setIsCloudAuth(false);
-          setEmail(null);
-          setProfile(null);
-          setReady(true);
-          return;
-        }
-
-        // If offline or network refresh failed, keep cached user!
-        const isOffline = typeof navigator !== "undefined" && navigator.onLine === false;
-        const cached = getInitialCachedAuthState();
-        if (cached.userId && (isOffline || safeStorage.getItem(CACHED_AUTH_STORAGE_KEY))) {
-          setUserId(cached.userId);
-          setIsCloudAuth(cached.isCloudAuth);
-          setEmail(cached.email);
-          setProfile(cached.profile);
-          setReady(true);
-          return;
+        // When session is null, do NOT wipe user session if we have a persistent cached user!
+        // Supabase client emits "SIGNED_OUT" or null session on network timeouts, offline, or expired token refreshes.
+        const rawCached = safeStorage.getItem(CACHED_AUTH_STORAGE_KEY);
+        if (rawCached) {
+          try {
+            const parsed = JSON.parse(rawCached);
+            if (parsed && typeof parsed === "object" && parsed.userId) {
+              setUserId(parsed.userId);
+              setIsCloudAuth(Boolean(parsed.isCloudAuth));
+              setEmail(parsed.email || null);
+              setProfile(parsed.profile || null);
+              setReady(true);
+              return;
+            }
+          } catch {}
         }
 
         // Fallback to local guest profile if saved
@@ -327,12 +291,11 @@ export function useAuth() {
           } catch {}
         }
 
-        if (!cached.userId) {
-          setUserId(null);
-          setIsCloudAuth(false);
-          setEmail(null);
-          setProfile(null);
-        }
+        // Only clear if there is no persistent cached login
+        setUserId(null);
+        setIsCloudAuth(false);
+        setEmail(null);
+        setProfile(null);
       }
       setReady(true);
     });
