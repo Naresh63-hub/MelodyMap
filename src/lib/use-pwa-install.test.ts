@@ -24,14 +24,14 @@ describe("PWA and In-App APK Install Engine", () => {
       expect(release.name).toContain(CURRENT_APP_VERSION);
       expect(release.apkAsset.name).toContain(".apk");
       expect(release.apkAsset.downloadUrl).toContain("/MelodyMap-latest.apk");
-      expect(release.apkAsset.size).toBe(10831923);
+      expect(release.apkAsset.size).toBe(10876732);
     });
 
     it("includes rich changelog notes for in-app display", () => {
       const release = getDirectApkRelease();
-      expect(release.notes).toContain("Explore refresh");
-      expect(release.notes).toContain("Daily Mix");
-      expect(release.notes).toContain("Made For You");
+      expect(release.notes).toContain("Offline-first");
+      expect(release.notes).toContain("Downloads");
+      expect(release.notes).toContain("stories");
     });
   });
 });

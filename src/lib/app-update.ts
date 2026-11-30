@@ -14,7 +14,7 @@
 import { App } from "@capacitor/app";
 import { safeStorage } from "@/lib/safe-storage";
 
-export const CURRENT_APP_VERSION = "1.3.11";
+export const CURRENT_APP_VERSION = "1.3.12";
 export const LATEST_DIRECT_APK_URL = "/MelodyMap-latest.apk";
 
 /**
@@ -33,16 +33,16 @@ export function getDirectApkRelease(): AppRelease {
     tagName: `v${CURRENT_APP_VERSION}`,
     name: `MelodyMap v${CURRENT_APP_VERSION} (Latest APK)`,
     notes: [
-      "Separate Explore refresh: independently refresh Trending, New Releases, or Old Songs",
-      "Separate Home refresh: independently refresh Daily Mix and Made For You",
-      "Optimized touch scrolling: perfectly fluid touch movement and gestures",
-      "Slim app size: 66% lighter package size (10.8 MB)",
-      "Dynamic artwork ambient glow, miniplayer gestures, and karaoke lyrics",
+      "Offline-first persistent login: permanent session without login redirects",
+      "Offline status banner with direct Downloads shortcut",
+      "Dynamic now-playing location header indicator",
+      "Multilingual stories and audio engine improvements",
+      "Optimized touch scrolling and slim package size",
     ].join("\n"),
     publishedAt: new Date().toISOString(),
     apkAsset: {
       name: `MelodyMap-v${CURRENT_APP_VERSION}.apk`,
-      size: 10831923,
+      size: 10876732,
       downloadUrl,
     },
   };
