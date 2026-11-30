@@ -14,6 +14,7 @@ import appCss from "../styles.css?url";
 
 import { ErrorBoundary } from "@/components/music/ErrorBoundary";
 import { setupNativeAuthListeners, isAuthCallbackUrl, handleAuthCallback } from "@/lib/auth-deep-link";
+import { hasStoredSession } from "@/lib/auth";
 import { safeSessionStorage } from "@/lib/safe-storage";
 import { applyTheme } from "@/lib/theme";
 
@@ -246,6 +247,8 @@ function RootComponent() {
         },
         onError: (err) => {
           console.warn("[Root] Web auth callback notice:", err.message);
+          if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+          if (hasStoredSession()) return;
           void router.navigate({ to: "/auth", replace: true });
         },
       });

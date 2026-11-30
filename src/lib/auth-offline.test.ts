@@ -6,6 +6,7 @@ import {
   getInitialCachedAuthState,
   saveCachedAuth,
   clearCachedAuth,
+  hasStoredSession,
   CACHED_AUTH_STORAGE_KEY,
 } from "@/lib/auth";
 
@@ -131,12 +132,76 @@ describe("Offline-First Persistent Login & Offline Mode Suite", () => {
       clearCachedAuth();
       expect(safeStorage.getItem(CACHED_AUTH_STORAGE_KEY)).toBeNull();
     });
+
+    it("hasStoredSession returns true if any valid session exists and false when empty", () => {
+      expect(hasStoredSession()).toBe(false);
+
+      // Check with Supabase auth token
+      safeStorage.setItem("sb-proj-auth-token", JSON.stringify({ user: { id: "u-1" } }));
+      expect(hasStoredSession()).toBe(true);
+
+      safeStorage.clear();
+      expect(hasStoredSession()).toBe(false);
+
+      // Check with cached auth key
+      saveCachedAuth({
+        userId: "u-cached",
+        isCloudAuth: true,
+        email: "c@test.com",
+        profile: null,
+      });
+      expect(hasStoredSession()).toBe(true);
+    });
+
+    it("verifies user session persists and redirect guard blocks /auth navigation when opening offline with an existing session", () => {
+      // 1. Simulate user had logged in on an older version (only sb-*-auth-token exists)
+      const olderSession = {
+        currentSession: {
+          expires_at: Math.floor(Date.now() / 1000) - 10000, // Expired hours ago
+          user: {
+            id: "persisted-listener-999",
+            email: "listener@melodymap.com",
+            is_anonymous: false,
+            user_metadata: { display_name: "Melody User" },
+          },
+        },
+      };
+      safeStorage.setItem("sb-myproject-auth-token", JSON.stringify(olderSession));
+
+      // 2. Offline startup
+      const originalOnLine = navigator.onLine;
+      Object.defineProperty(navigator, "onLine", { value: false, configurable: true });
+
+      try {
+        const initialState = getInitialCachedAuthState();
+        expect(initialState.userId).toBe("persisted-listener-999");
+        expect(hasStoredSession()).toBe(true);
+
+        // 3. Simulate routes/index.tsx redirect guard evaluation
+        const isGuest = safeStorage.getItem("melodymap.guest_mode") === "true";
+        const isDeviceOffline = typeof navigator !== "undefined" && navigator.onLine === false;
+        const hasStored = hasStoredSession();
+        const wouldRedirectToAuth = !isDeviceOffline && (!initialState.userId && !isGuest && !hasStored);
+
+        // Under NO circumstances should it redirect to /auth
+        expect(wouldRedirectToAuth).toBe(false);
+        expect(isDeviceOffline).toBe(true);
+
+        // 4. Even if Android WebView incorrectly reports navigator.onLine as true when offline:
+        const wouldRedirectIfOnlineBug = !initialState.userId && !isGuest && !hasStored;
+        expect(wouldRedirectIfOnlineBug).toBe(false); // Protected by both userId and hasStored!
+      } finally {
+        Object.defineProperty(navigator, "onLine", { value: originalOnLine, configurable: true });
+      }
+    });
   });
 
   describe("Offline Route Protection & Banner Verification", () => {
-    it("verifies routes/index.tsx prevents redirect to /auth when device is offline", () => {
+    it("verifies routes/index.tsx prevents redirect to /auth when device is offline or has stored session", () => {
       expect(routesSource).toContain("const isDeviceOffline = typeof navigator !== \"undefined\" && navigator.onLine === false;");
       expect(routesSource).toContain("if (isDeviceOffline) return;");
+      expect(routesSource).toContain("const hasStored = hasStoredSession();");
+      expect(routesSource).toContain("if (!auth.userId && !isGuest && !hasStored)");
     });
 
     it("verifies routes/index.tsx tracks online/offline state dynamically", () => {

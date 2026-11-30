@@ -37,6 +37,23 @@ export function clearCachedAuth(): void {
   } catch {}
 }
 
+export function hasStoredSession(): boolean {
+  try {
+    if (safeStorage.getItem(CACHED_AUTH_STORAGE_KEY)) return true;
+    if (safeStorage.getItem("melodymap.local_user")) return true;
+    if (safeStorage.getItem("melodymap.guest_mode") === "true") return true;
+    const len = safeStorage.length || 0;
+    for (let i = 0; i < len; i++) {
+      const k = safeStorage.key(i);
+      if (k && k.startsWith("sb-") && k.endsWith("-auth-token")) {
+        const val = safeStorage.getItem(k);
+        if (val && (val.includes('"user"') || val.includes('"access_token"'))) return true;
+      }
+    }
+  } catch {}
+  return false;
+}
+
 export function getInitialCachedAuthState(): {
   userId: string | null;
   isCloudAuth: boolean;
@@ -143,6 +160,18 @@ export function useAuth() {
   const [email, setEmail] = useState<string | null>(initialState.email);
   const [profile, setProfile] = useState<Profile | null>(initialState.profile);
   const [ready, setReady] = useState(false);
+
+  // Sync initial cached auth to CACHED_AUTH_STORAGE_KEY if missing
+  useEffect(() => {
+    if (initialState.userId && !safeStorage.getItem(CACHED_AUTH_STORAGE_KEY)) {
+      saveCachedAuth({
+        userId: initialState.userId,
+        isCloudAuth: initialState.isCloudAuth,
+        email: initialState.email,
+        profile: initialState.profile,
+      });
+    }
+  }, [initialState]);
 
   // Sync profile from Supabase profiles table
   const fetchProfile = useCallback(async (user: User) => {
@@ -253,21 +282,31 @@ export function useAuth() {
         });
         await fetchProfile(session.user);
       } else {
-        // When session is null, do NOT wipe user session if we have a persistent cached user!
+        // When session is null, do NOT wipe user session if we have an active or cached user!
         // Supabase client emits "SIGNED_OUT" or null session on network timeouts, offline, or expired token refreshes.
-        const rawCached = safeStorage.getItem(CACHED_AUTH_STORAGE_KEY);
-        if (rawCached) {
-          try {
-            const parsed = JSON.parse(rawCached);
-            if (parsed && typeof parsed === "object" && parsed.userId) {
-              setUserId(parsed.userId);
-              setIsCloudAuth(Boolean(parsed.isCloudAuth));
-              setEmail(parsed.email || null);
-              setProfile(parsed.profile || null);
-              setReady(true);
-              return;
-            }
-          } catch {}
+        if (initialState.userId || safeStorage.getItem(CACHED_AUTH_STORAGE_KEY)) {
+          const rawCached = safeStorage.getItem(CACHED_AUTH_STORAGE_KEY);
+          if (rawCached) {
+            try {
+              const parsed = JSON.parse(rawCached);
+              if (parsed && typeof parsed === "object" && parsed.userId) {
+                setUserId(parsed.userId);
+                setIsCloudAuth(Boolean(parsed.isCloudAuth));
+                setEmail(parsed.email || null);
+                setProfile(parsed.profile || null);
+                setReady(true);
+                return;
+              }
+            } catch {}
+          }
+          if (initialState.userId) {
+            setUserId(initialState.userId);
+            setIsCloudAuth(initialState.isCloudAuth);
+            setEmail(initialState.email);
+            setProfile(initialState.profile);
+            setReady(true);
+            return;
+          }
         }
 
         // Fallback to local guest profile if saved

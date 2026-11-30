@@ -94,7 +94,7 @@ import {
   getDirectApkRelease,
 } from "@/lib/app-update";
 
-import { useAuth } from "@/lib/auth";
+import { useAuth, hasStoredSession } from "@/lib/auth";
 import { useJamSession } from "@/lib/use-jam-session";
 import {
   useLibrary,
@@ -289,8 +289,8 @@ function MusicApp() {
         return;
       }
       const isGuest = safeStorage.getItem("melodymap.guest_mode") === "true";
-      const hasCachedAuth = Boolean(safeStorage.getItem("melodymap.cached_auth.v1"));
-      if (!auth.userId && !isGuest && !hasCachedAuth) {
+      const hasStored = hasStoredSession();
+      if (!auth.userId && !isGuest && !hasStored) {
         void navigate({ to: "/auth", replace: true });
       }
     }
