@@ -10,6 +10,7 @@ import {
   RotateCw,
   Search,
   Sparkles,
+  WifiOff,
   X,
 } from "lucide-react";
 import { Sidebar, type NavTab } from "@/components/music/layout/Sidebar";
@@ -277,6 +278,10 @@ function MusicApp() {
   useEffect(() => {
     if (!auth.ready) return;
     if (typeof window !== "undefined") {
+      // Never redirect an offline user to /auth
+      const isDeviceOffline = typeof navigator !== "undefined" && navigator.onLine === false;
+      if (isDeviceOffline) return;
+
       const hash = window.location.hash;
       const search = window.location.search;
       if (hash.includes("access_token") || search.includes("code=") || search.includes("token_hash=") || search.includes("error=") || hash.includes("error=")) {
@@ -357,6 +362,20 @@ function MusicApp() {
       }
     },
   });
+  const [isOffline, setIsOffline] = useState(() => typeof navigator !== "undefined" && !navigator.onLine);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleOnline = () => setIsOffline(false);
+    const handleOffline = () => setIsOffline(true);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, []);
+
   const [message, setMessage] = useState<string | null>(null);
   const [activeMood, setActiveMood] = useState<string | null>(null);
   const [loadingMood, setLoadingMood] = useState<string | null>(null);
@@ -5295,6 +5314,39 @@ function savePodcastResumePosition(trackId: string, pos: number) {
                       </button>
                     )}
                   </div>
+                </div>
+              )}
+
+              {/* Option 3: Offline Mode Status Banner */}
+              {isOffline && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="mb-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-2xl border border-amber-500/20 bg-amber-500/10 px-4 py-3 backdrop-blur-md text-amber-200 shadow-sm animate-fade-in"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-500/20 text-amber-400">
+                      <WifiOff className="h-4 w-4" />
+                    </div>
+                    <div>
+                      <p className="text-xs font-semibold text-amber-100 flex items-center gap-1.5">
+                        Offline Mode
+                        <span className="inline-block h-1.5 w-1.5 rounded-full bg-amber-400 animate-pulse" />
+                      </p>
+                      <p className="text-[11px] text-amber-200/80 leading-snug">
+                        No internet connection. Playing your downloaded & saved music.
+                      </p>
+                    </div>
+                  </div>
+                  {downloadedTracks.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setTab("downloads")}
+                      className="ml-auto sm:ml-0 shrink-0 inline-flex items-center gap-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 active:scale-95 px-3 py-1.5 text-xs font-medium text-amber-100 transition-all border border-amber-500/30"
+                    >
+                      <span>Downloads ({downloadedTracks.length})</span>
+                    </button>
+                  )}
                 </div>
               )}
 

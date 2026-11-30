@@ -18,6 +18,25 @@ export type Profile = {
   provider?: string | null;
 };
 
+export const CACHED_AUTH_STORAGE_KEY = "melodymap.cached_auth.v1";
+
+export function saveCachedAuth(userAuth: {
+  userId: string;
+  isCloudAuth: boolean;
+  email: string | null;
+  profile: Profile | null;
+}): void {
+  try {
+    safeStorage.setItem(CACHED_AUTH_STORAGE_KEY, JSON.stringify(userAuth));
+  } catch {}
+}
+
+export function clearCachedAuth(): void {
+  try {
+    safeStorage.removeItem(CACHED_AUTH_STORAGE_KEY);
+  } catch {}
+}
+
 export function getInitialCachedAuthState(): {
   userId: string | null;
   isCloudAuth: boolean;
@@ -25,38 +44,94 @@ export function getInitialCachedAuthState(): {
   profile: Profile | null;
 } {
   try {
+    const isOffline = typeof navigator !== "undefined" && navigator.onLine === false;
+
+    // Check if any Supabase auth token exists in storage
+    let hasSupabaseToken = false;
+    let foundSession: any = null;
+    let foundUser: any = null;
+    let foundIsExpired = false;
+
     const len = safeStorage.length || 0;
     for (let i = 0; i < len; i++) {
       const k = safeStorage.key(i);
       if (k && k.startsWith("sb-") && k.endsWith("-auth-token")) {
+        hasSupabaseToken = true;
         const raw = safeStorage.getItem(k);
         if (raw) {
-          const parsed = JSON.parse(raw);
-          const session = parsed?.currentSession || parsed;
-          const user = session?.user;
-          const expiresAt = session?.expires_at;
-          const isExpired = expiresAt ? expiresAt * 1000 < Date.now() : false;
-          if (user?.id && !isExpired) {
-            const isAnonymous = Boolean(user.is_anonymous);
-            const userProvider = user.app_metadata?.provider || (isAnonymous ? "anonymous" : "email");
-            const displayName =
-              user.user_metadata?.display_name ||
-              user.user_metadata?.full_name ||
-              user.email?.split("@")[0] ||
-              "Listener";
-            return {
-              userId: user.id,
-              isCloudAuth: !isAnonymous,
-              email: user.email || null,
-              profile: {
-                id: user.id,
-                display_name: displayName,
-                avatar_url: user.user_metadata?.avatar_url || null,
-                email: user.email || null,
-                provider: userProvider,
-              },
-            };
+          try {
+            const parsed = JSON.parse(raw);
+            const session = parsed?.currentSession || parsed;
+            if (session?.user?.id) {
+              foundSession = session;
+              foundUser = session.user;
+              const expiresAt = session.expires_at;
+              foundIsExpired = expiresAt ? expiresAt * 1000 < Date.now() : false;
+              break;
+            }
+          } catch {}
+        }
+      }
+    }
+
+    // If no Supabase token exists at all (e.g. user logged out or never logged in):
+    if (!hasSupabaseToken) {
+      clearCachedAuth();
+    } else {
+      // 1. Check dedicated persistent cached auth record if session token exists
+      const rawCached = safeStorage.getItem(CACHED_AUTH_STORAGE_KEY);
+      if (rawCached) {
+        try {
+          const parsed = JSON.parse(rawCached);
+          if (parsed && typeof parsed === "object" && parsed.userId) {
+            const hasRefreshToken = Boolean(foundSession?.refresh_token);
+            // Trust cached auth when offline, when token not expired, or when a refresh_token is present
+            if (!foundIsExpired || isOffline || hasRefreshToken) {
+              return {
+                userId: parsed.userId,
+                isCloudAuth: Boolean(parsed.isCloudAuth),
+                email: parsed.email || null,
+                profile: parsed.profile || null,
+              };
+            }
           }
+        } catch {}
+      }
+
+      // 2. Scan Supabase session tokens
+      if (foundUser?.id) {
+        const hasRefreshToken = Boolean(foundSession?.refresh_token);
+        const shouldTrustSession = !foundIsExpired || isOffline || hasRefreshToken;
+
+        if (shouldTrustSession) {
+          const isAnonymous = Boolean(foundUser.is_anonymous);
+          const userProvider = foundUser.app_metadata?.provider || (isAnonymous ? "anonymous" : "email");
+          const displayName =
+            foundUser.user_metadata?.display_name ||
+            foundUser.user_metadata?.full_name ||
+            foundUser.email?.split("@")[0] ||
+            "Listener";
+          const profileObj: Profile = {
+            id: foundUser.id,
+            display_name: displayName,
+            avatar_url: foundUser.user_metadata?.avatar_url || null,
+            email: foundUser.email || null,
+            provider: userProvider,
+          };
+
+          saveCachedAuth({
+            userId: foundUser.id,
+            isCloudAuth: !isAnonymous,
+            email: foundUser.email || null,
+            profile: profileObj,
+          });
+
+          return {
+            userId: foundUser.id,
+            isCloudAuth: !isAnonymous,
+            email: foundUser.email || null,
+            profile: profileObj,
+          };
         }
       }
     }
@@ -107,53 +182,70 @@ export function useAuth() {
         .eq("id", user.id)
         .maybeSingle();
 
+      let finalProfile: Profile;
       if (data && !error) {
-        setProfile({
+        finalProfile = {
           id: user.id,
           display_name: data.display_name || user.user_metadata?.["display_name"] || user.email?.split("@")[0] || "Listener",
           avatar_url: data.avatar_url || user.user_metadata?.["avatar_url"] || null,
           email: data.email || user.email || null,
           provider: data.provider || userProvider,
-        });
-        return;
-      }
+        };
+      } else {
+        // Upsert default profile if not exists
+        const fallbackName = user.user_metadata?.["display_name"] || user.user_metadata?.["full_name"] || user.email?.split("@")[0] || "Listener";
+        const fallbackAvatar = user.user_metadata?.["avatar_url"] || null;
+        try {
+          await supabase.from("profiles").upsert({
+            id: user.id,
+            email: user.email || null,
+            provider: userProvider,
+            display_name: fallbackName,
+            avatar_url: fallbackAvatar,
+            updated_at: new Date().toISOString(),
+          });
+        } catch {
+          // Fallback if table does not yet have email/provider columns
+          try {
+            await supabase.from("profiles").upsert({
+              id: user.id,
+              display_name: fallbackName,
+              avatar_url: fallbackAvatar,
+              updated_at: new Date().toISOString(),
+            });
+          } catch {}
+        }
 
-      // Upsert default profile if not exists
-      const fallbackName = user.user_metadata?.["display_name"] || user.user_metadata?.["full_name"] || user.email?.split("@")[0] || "Listener";
-      const fallbackAvatar = user.user_metadata?.["avatar_url"] || null;
-      try {
-        await supabase.from("profiles").upsert({
+        finalProfile = {
           id: user.id,
+          display_name: fallbackName,
+          avatar_url: fallbackAvatar,
           email: user.email || null,
           provider: userProvider,
-          display_name: fallbackName,
-          avatar_url: fallbackAvatar,
-          updated_at: new Date().toISOString(),
-        });
-      } catch {
-        // Fallback if table does not yet have email/provider columns
-        await supabase.from("profiles").upsert({
-          id: user.id,
-          display_name: fallbackName,
-          avatar_url: fallbackAvatar,
-          updated_at: new Date().toISOString(),
-        });
+        };
       }
 
-      setProfile({
-        id: user.id,
-        display_name: fallbackName,
-        avatar_url: fallbackAvatar,
+      setProfile(finalProfile);
+      saveCachedAuth({
+        userId: user.id,
+        isCloudAuth: !user.is_anonymous,
         email: user.email || null,
-        provider: userProvider,
+        profile: finalProfile,
       });
     } catch {
-      setProfile({
+      const fallbackProfile: Profile = {
         id: user.id,
         display_name: user.user_metadata?.["display_name"] || user.email?.split("@")[0] || "Listener",
         avatar_url: user.user_metadata?.["avatar_url"] || null,
         email: user.email || null,
         provider: user.app_metadata?.provider || (user.is_anonymous ? "anonymous" : "email"),
+      };
+      setProfile(fallbackProfile);
+      saveCachedAuth({
+        userId: user.id,
+        isCloudAuth: !user.is_anonymous,
+        email: user.email || null,
+        profile: fallbackProfile,
       });
     }
   }, []);
@@ -175,8 +267,45 @@ export function useAuth() {
         setUserId(session.user.id);
         setIsCloudAuth(!session.user.is_anonymous);
         setEmail(session.user.email || null);
+        saveCachedAuth({
+          userId: session.user.id,
+          isCloudAuth: !session.user.is_anonymous,
+          email: session.user.email || null,
+          profile: {
+            id: session.user.id,
+            display_name: session.user.user_metadata?.["display_name"] || session.user.email?.split("@")[0] || "Listener",
+            avatar_url: session.user.user_metadata?.["avatar_url"] || null,
+            email: session.user.email || null,
+            provider: session.user.app_metadata?.provider || "email",
+          },
+        });
         await fetchProfile(session.user);
       } else {
+        // If event is explicit SIGNED_OUT, clear cached auth
+        if (event === "SIGNED_OUT") {
+          clearCachedAuth();
+          safeStorage.removeItem("melodymap.guest_mode");
+          safeStorage.removeItem("melodymap.local_user");
+          setUserId(null);
+          setIsCloudAuth(false);
+          setEmail(null);
+          setProfile(null);
+          setReady(true);
+          return;
+        }
+
+        // If offline or network refresh failed, keep cached user!
+        const isOffline = typeof navigator !== "undefined" && navigator.onLine === false;
+        const cached = getInitialCachedAuthState();
+        if (cached.userId && (isOffline || safeStorage.getItem(CACHED_AUTH_STORAGE_KEY))) {
+          setUserId(cached.userId);
+          setIsCloudAuth(cached.isCloudAuth);
+          setEmail(cached.email);
+          setProfile(cached.profile);
+          setReady(true);
+          return;
+        }
+
         // Fallback to local guest profile if saved
         const raw = safeStorage.getItem("melodymap.local_user");
         if (raw) {
@@ -197,10 +326,13 @@ export function useAuth() {
             }
           } catch {}
         }
-        setUserId(null);
-        setIsCloudAuth(false);
-        setEmail(null);
-        setProfile(null);
+
+        if (!cached.userId) {
+          setUserId(null);
+          setIsCloudAuth(false);
+          setEmail(null);
+          setProfile(null);
+        }
       }
       setReady(true);
     });
@@ -215,11 +347,33 @@ export function useAuth() {
         await fetchProfile(session.user);
       }
       setReady(true);
+    }).catch(() => {
+      if (mounted) setReady(true);
     });
+
+    // Background reconnect sync: refresh session silently when coming back online
+    const handleOnline = () => {
+      void supabase.auth.getSession().then(async ({ data: { session } }) => {
+        if (!mounted) return;
+        if (session?.user) {
+          setUserId(session.user.id);
+          setIsCloudAuth(!session.user.is_anonymous);
+          setEmail(session.user.email || null);
+          await fetchProfile(session.user);
+        }
+      }).catch(() => {});
+    };
+
+    if (typeof window !== "undefined") {
+      window.addEventListener("online", handleOnline);
+    }
 
     return () => {
       mounted = false;
       authListener.subscription.unsubscribe();
+      if (typeof window !== "undefined") {
+        window.removeEventListener("online", handleOnline);
+      }
     };
   }, [fetchProfile]);
 
@@ -287,6 +441,7 @@ export function useAuth() {
     } catch (err) {
       console.warn("[Auth] signOut error:", err);
     } finally {
+      clearCachedAuth();
       safeStorage.removeItem("melodymap.guest_mode");
       safeStorage.removeItem("melodymap.local_user");
       setUserId(null);
