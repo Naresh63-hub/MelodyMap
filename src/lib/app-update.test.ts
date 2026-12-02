@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
+import { readFileSync } from "fs";
+import { resolve } from "path";
 import {
   cleanSemver,
   compareSemver,
@@ -363,6 +365,51 @@ describe("In-App Update Engine (app-update.ts)", () => {
       expect(res.isUpdateAvailable).toBe(true);
       expect(res.latestRelease?.version).toBe(CURRENT_APP_VERSION);
       expect(res.latestRelease?.apkAsset.downloadUrl).toContain("MelodyMap-latest.apk");
+    });
+
+    it("prefers newer direct APK release even when GitHub API returns an older release like v1.0.7", async () => {
+      setGlobalWindow({
+        AndroidUpdate: {
+          getInstalledVersion: () => "1.3.12",
+        },
+      });
+
+      vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
+        ok: true,
+        json: async () => [
+          {
+            tag_name: "v1.0.7",
+            name: "MelodyMap v1.0.7",
+            draft: false,
+            published_at: "2026-10-06T11:48:49Z",
+            assets: [
+              {
+                name: "MelodyMap-v1.0.7.apk",
+                size: 11881040,
+                browser_download_url: "https://github.com/Naresh63-hub/MelodyMap/releases/download/v1.0.7/MelodyMap-v1.0.7.apk",
+              },
+            ],
+          },
+        ],
+      } as Response);
+
+      const res = await checkForAppUpdate({ force: true });
+      expect(res.isUpdateAvailable).toBe(true);
+      expect(res.currentVersion).toBe("1.3.12");
+      expect(res.latestRelease?.version).toBe(CURRENT_APP_VERSION);
+      expect(res.latestRelease?.apkAsset.downloadUrl).toContain("MelodyMap-latest.apk");
+    });
+
+    it("bypasses Service Worker cache for .apk files and never locks AppUpdateModal on complete", () => {
+      const swSource = readFileSync(resolve(__dirname, "../../public/sw.js"), "utf-8");
+      const modalSource = readFileSync(
+        resolve(__dirname, "../components/music/ui/AppUpdateModal.tsx"),
+        "utf-8",
+      );
+
+      expect(swSource).toContain('url.pathname.endsWith(".apk")');
+      expect(modalSource).toContain("setDownloading(false)");
+      expect(modalSource).toContain("installPendingApk");
     });
   });
 });

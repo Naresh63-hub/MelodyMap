@@ -36,10 +36,11 @@ self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);
 
-  // Audio streams go straight to the network (no caching)
+  // Audio streams and APK installers go straight to the network (no caching)
   if (
     url.pathname.startsWith("/api/stream") ||
     url.pathname.startsWith("/api/range") ||
+    url.pathname.endsWith(".apk") ||
     request.destination === "audio"
   ) {
     return;

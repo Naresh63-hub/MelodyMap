@@ -63,12 +63,36 @@ export function AppUpdateModal({
     }
   }, [open, activeRelease.version]);
 
+  // Auto-resume installation when user returns from Android "Install unknown apps" Settings
+  useEffect(() => {
+    if (!open || !permissionRequired || typeof window === "undefined") return;
+    const tryResumeInstall = () => {
+      if (document.visibilityState === "hidden") return;
+      try {
+        if (window.AndroidUpdate?.canRequestPackageInstalls?.()) {
+          setPermissionRequired(false);
+          if (window.AndroidUpdate.installPendingApk?.()) {
+            setInstallReady(true);
+            setStatusMessage("Opening Android package installer...");
+          }
+        }
+      } catch {}
+    };
+    window.addEventListener("focus", tryResumeInstall);
+    document.addEventListener("visibilitychange", tryResumeInstall);
+    return () => {
+      window.removeEventListener("focus", tryResumeInstall);
+      document.removeEventListener("visibilitychange", tryResumeInstall);
+    };
+  }, [open, permissionRequired]);
+
   if (!open) return null;
 
   const handleStartUpdate = () => {
     triggerHaptic("medium");
     setErrorMessage(null);
     setPermissionRequired(false);
+    setInstallReady(false);
     setDownloading(true);
     setProgress(5);
     setStatusMessage("Connecting to update server...");
@@ -85,8 +109,13 @@ export function AppUpdateModal({
       },
       onComplete: () => {
         setProgress(100);
+        setDownloading(false);
         setInstallReady(true);
-        setStatusMessage("Download complete! Opening Android installer...");
+        setStatusMessage(
+          isNative
+            ? "Download complete! Opening Android installer..."
+            : "Download started! Check your browser downloads to install.",
+        );
       },
       onError: (err) => {
         setDownloading(false);
@@ -119,7 +148,32 @@ export function AppUpdateModal({
   const handleOpenPermissionSettings = () => {
     triggerHaptic("selection");
     openInstallPermissionSettings();
-    setPermissionRequired(false);
+  };
+
+  const handleInstallNowAfterPermission = () => {
+    triggerHaptic("medium");
+    try {
+      if (window.AndroidUpdate?.installPendingApk?.()) {
+        setPermissionRequired(false);
+        setInstallReady(true);
+        setStatusMessage("Opening Android package installer...");
+        return;
+      }
+    } catch {}
+    handleStartUpdate();
+  };
+
+  const handleDirectExternalDownload = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (isNative && window.AndroidUpdate?.openExternalDownload) {
+      e.preventDefault();
+      let absUrl = activeRelease.apkAsset.downloadUrl;
+      if (!absUrl.startsWith("http://") && !absUrl.startsWith("https://")) {
+        try {
+          absUrl = new URL(absUrl, window.location.origin).href;
+        } catch {}
+      }
+      window.AndroidUpdate.openExternalDownload(absUrl);
+    }
   };
 
   // Parse markdown release notes into clean bullet items
@@ -245,13 +299,37 @@ export function AppUpdateModal({
             <p className="text-xs leading-relaxed opacity-90">
               Android requires permission to install APK packages from MelodyMap. Tap below to enable &quot;Install unknown apps&quot; in Settings, then return here to install.
             </p>
-            <button
-              type="button"
-              onClick={handleOpenPermissionSettings}
-              className="w-full mt-2 py-2 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition-colors cursor-pointer"
-            >
-              Open Android Settings
-            </button>
+            <div className="flex flex-col sm:flex-row gap-2 pt-1">
+              <button
+                type="button"
+                onClick={handleOpenPermissionSettings}
+                className="flex-1 py-2 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition-colors cursor-pointer"
+              >
+                Open Android Settings
+              </button>
+              <button
+                type="button"
+                onClick={handleInstallNowAfterPermission}
+                className="flex-1 py-2 px-3 rounded-xl border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-900 dark:text-amber-100 text-xs font-semibold transition-colors cursor-pointer"
+              >
+                Install Now
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Download Ready / Completed Confirmation Banner */}
+        {installReady && !downloading && !errorMessage && (
+          <div className="rounded-2xl p-4 mb-4 bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 space-y-1.5">
+            <div className="flex items-center gap-2 font-semibold text-xs sm:text-sm">
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <span>{statusMessage || "Download complete!"}</span>
+            </div>
+            <p className="text-[11px] leading-relaxed opacity-90">
+              {isNative
+                ? "If the Android installer prompt did not open automatically, tap Install / Update Native APK or use the Direct APK Download Link below."
+                : "Your browser has started downloading the APK. Tap the downloaded file in your notifications to install."}
+            </p>
           </div>
         )}
 
@@ -273,6 +351,7 @@ export function AppUpdateModal({
               </button>
               <a
                 href={activeRelease.apkAsset.downloadUrl}
+                onClick={handleDirectExternalDownload}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="flex-1 py-1.5 px-3 rounded-xl border border-rose-400 text-center text-xs font-medium flex items-center justify-center gap-1 cursor-pointer"
@@ -350,8 +429,9 @@ export function AppUpdateModal({
             <div className="pt-1 flex items-center justify-center gap-3 text-xs">
               <a
                 href={activeRelease.apkAsset.downloadUrl}
+                onClick={handleDirectExternalDownload}
                 download={`MelodyMap-v${activeRelease.version}.apk`}
-                target="_blank"
+                target={isNative ? "_blank" : undefined}
                 rel="noopener noreferrer"
                 className="text-[11px] text-violet-600 dark:text-violet-400 hover:underline flex items-center gap-1 font-medium cursor-pointer"
               >

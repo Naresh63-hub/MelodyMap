@@ -14,7 +14,7 @@
 import { App } from "@capacitor/app";
 import { safeStorage } from "@/lib/safe-storage";
 
-export const CURRENT_APP_VERSION = "1.3.13";
+export const CURRENT_APP_VERSION = "1.3.14";
 export const LATEST_DIRECT_APK_URL = "/MelodyMap-latest.apk";
 
 /**
@@ -33,16 +33,16 @@ export function getDirectApkRelease(): AppRelease {
     tagName: `v${CURRENT_APP_VERSION}`,
     name: `MelodyMap v${CURRENT_APP_VERSION} (Latest APK)`,
     notes: [
+      "Reliable in-app APK updates & direct browser/DownloadManager fallback",
       "Offline-first stability: zero UI shaking, loops, or reloads on offline clicks",
       "Offline local search over downloaded tracks & smart offline playback guard",
-      "Taste-reactive independent refresh & manual queue refresh",
-      "Multilingual stories, audio engine improvements, and persistent login",
+      "Taste-reactive independent refresh, stories, & audio engine upgrades",
       "Optimized touch scrolling and slim package size",
     ].join("\n"),
     publishedAt: new Date().toISOString(),
     apkAsset: {
       name: `MelodyMap-v${CURRENT_APP_VERSION}.apk`,
-      size: 10866159,
+      size: 10868119,
       downloadUrl,
     },
   };
@@ -92,6 +92,8 @@ declare global {
       canRequestPackageInstalls: () => boolean;
       openInstallPermissionSettings: () => void;
       downloadAndInstall: (apkUrl: string, versionName: string) => void;
+      installPendingApk?: () => boolean;
+      openExternalDownload?: (apkUrl: string) => void;
     };
     __melodymap_update_progress?: (progress: number, status?: string) => void;
     __melodymap_update_complete?: () => void;
@@ -201,6 +203,7 @@ export async function fetchLatestApkRelease(): Promise<AppRelease | null> {
       return null;
     }
 
+    let bestRelease: AppRelease | null = null;
     for (const rel of releases) {
       if (rel.draft) continue;
 
@@ -210,7 +213,7 @@ export async function fetchLatestApkRelease(): Promise<AppRelease | null> {
       });
 
       if (apkAsset && apkAsset.browser_download_url) {
-        return {
+        const candidate: AppRelease = {
           version: cleanSemver(rel.tag_name),
           tagName: rel.tag_name,
           name: rel.name || rel.tag_name,
@@ -222,10 +225,13 @@ export async function fetchLatestApkRelease(): Promise<AppRelease | null> {
             downloadUrl: apkAsset.browser_download_url,
           },
         };
+        if (!bestRelease || compareSemver(candidate.version, bestRelease.version) > 0) {
+          bestRelease = candidate;
+        }
       }
     }
 
-    return null;
+    return bestRelease;
   } catch (err) {
     console.warn("[AppUpdate] Failed to fetch latest release from GitHub:", err);
     throw err;
@@ -250,19 +256,29 @@ export async function checkForAppUpdate(options: { force?: boolean } = {}): Prom
   }
 
   try {
-    let latestRelease: AppRelease | null = null;
-    try {
-      latestRelease = await fetchLatestApkRelease();
-    } catch {
-      latestRelease = null;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      return {
+        isUpdateAvailable: false,
+        currentVersion,
+        latestRelease: null,
+        error: "Offline",
+      };
     }
 
-    if (!latestRelease) {
-      const direct = getDirectApkRelease();
-      if (compareSemver(direct.version, currentVersion) > 0) {
-        latestRelease = direct;
-      }
+    let githubRelease: AppRelease | null = null;
+    try {
+      githubRelease = await fetchLatestApkRelease();
+    } catch {
+      githubRelease = null;
     }
+
+    const directRelease = getDirectApkRelease();
+    // Always pick the newest APK between GitHub Releases and the hosted direct APK
+    // so an older GitHub Release (e.g. v1.0.7) never hides newer direct APK builds.
+    const latestRelease: AppRelease | null =
+      githubRelease && compareSemver(githubRelease.version, directRelease.version) > 0
+        ? githubRelease
+        : directRelease;
 
     safeStorage.setItem(STORAGE_KEY_LAST_CHECK, String(Date.now()));
 
@@ -384,8 +400,16 @@ export function startDownloadAndInstall(
       const link = document.createElement("a");
       link.href = absoluteUrl;
       link.download = `MelodyMap-${versionName || "latest"}.apk`;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
+      // Open external target only for cross-origin URLs; same-origin direct download
+      // avoids mobile popup blockers and blank-tab stalls.
+      const isCrossOrigin =
+        typeof window.location?.origin === "string" &&
+        window.location.origin.startsWith("http") &&
+        !absoluteUrl.startsWith(window.location.origin);
+      if (isCrossOrigin) {
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+      }
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
