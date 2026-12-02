@@ -218,5 +218,39 @@ describe("Offline-First Persistent Login & Offline Mode Suite", () => {
       expect(routesSource).toContain("downloadedTracks.length > 0");
       expect(routesSource).toContain('onClick={() => setTab("downloads")}');
     });
+
+    it("verifies offline interaction stability: no Explore infinite loop, no reload on chunk error, and no skip cascade", () => {
+      const rootSource = readFileSync(resolve(__dirname, "../routes/__root.tsx"), "utf-8");
+      const errorBoundarySource = readFileSync(
+        resolve(__dirname, "../components/music/ErrorBoundary.tsx"),
+        "utf-8",
+      );
+      const audioPlayerSource = readFileSync(
+        resolve(__dirname, "./use-audio-player.ts"),
+        "utf-8",
+      );
+
+      // 1. Explore tab only auto-populates once per tab visit and skips when offline
+      expect(routesSource).toContain("exploreAutoAttemptedRef");
+      expect(routesSource).toContain("if (!hydrated || isDeviceOffline()) return;");
+
+      // 2. Core playback/settings modals are statically imported (never crash offline on tap)
+      expect(routesSource).toContain('from "@/components/music/ui/FullScreenPlayer"');
+      expect(routesSource).toContain('from "@/components/music/ui/SongOptionsModal"');
+      expect(routesSource).toContain("function safeLazy");
+
+      // 3. Root vite:preloadError and ErrorBoundary never reload page while offline
+      expect(rootSource).toContain("navigator.onLine === false");
+      expect(rootSource).toContain("event.preventDefault()");
+      expect(errorBoundarySource).toContain("navigator.onLine === false");
+
+      // 4. Offline non-downloaded song click checks hasDownload before replacing queue/current
+      expect(routesSource).toContain("if (isDeviceOffline() && !downloadedIdsRef.current.has(track.id))");
+      expect(routesSource).toContain("You're offline. This song isn't downloaded.");
+
+      // 5. Audio error handler probes real connectivity before 5x reconnect or goNext skip loop
+      expect(audioPlayerSource).toContain("async function probeLikelyOffline");
+      expect(audioPlayerSource).toContain("void probeLikelyOffline().then");
+    });
   });
 });

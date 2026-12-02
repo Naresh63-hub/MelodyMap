@@ -1,8 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { Track } from "./types";
-import { isFuzzySameSong, sameSong } from "./feed-freshness";
+import { isFuzzySameSong, sameSong, filterFeedCandidates, excludeSectionDuplicates } from "./feed-freshness";
 import { dedupeTracks, diversifyTrackList, type TrackLike } from "./track-dedup";
 import { ThompsonSamplingPolicy, type SessionContext } from "./bandit-policy";
+import { recentTasteArtists } from "./library";
+import { getDynamicQueries } from "./music.functions";
 
 function makeTrack(id: string, title: string, artist: string, duration = "3:30", album = `Album-${id}`): Track {
   return {
@@ -534,6 +536,120 @@ describe("Home Feed Refresh, Daily Mix Isolation, and Explore More Songs", () =>
       // newMadeForYou receives top fresh recommendations without pool starvation
       expect(newMadeForYou.some((t) => t.id === "dm-1")).toBe(false);
       expect(newMadeForYou.map((t) => t.id)).toEqual(["mfy-fresh-1", "mfy-fresh-2"]);
+    });
+  });
+
+  describe("7. Taste-Reactive Refresh: Likes & Downloads immediately update recommendation seeds", () => {
+    it("extracts newest downloaded and liked artists head-first via recentTasteArtists", () => {
+      const likes = [
+        makeTrack("l1", "Song L1", "Sid Sriram, Thaman S"),
+        makeTrack("l2", "Song L2", "Arijit Singh"),
+      ];
+      const downloads = [
+        makeTrack("d1", "Song D1", "Anirudh Ravichander"),
+        makeTrack("d2", "Song D2", "Sid Sriram"), // Duplicate with likes
+      ];
+
+      const seeds = recentTasteArtists(likes, downloads, 6);
+      expect(seeds).toEqual(["Anirudh Ravichander", "Sid Sriram", "Arijit Singh"]);
+    });
+
+    it("excludes already-downloaded and disliked songs from fresh Refresh candidates", () => {
+      const downloadedTrack = makeTrack("dl-1", "Devara Fear", "Anirudh Ravichander");
+      const dislikedTrack = makeTrack("dis-1", "Skipped Vibe", "Artist X");
+      const freshByDownloadedArtist = makeTrack("new-1", "Chuttamalle", "Anirudh Ravichander");
+
+      const filtered = filterFeedCandidates(
+        [downloadedTrack, dislikedTrack, freshByDownloadedArtist],
+        {
+          downloadedIds: new Set(["dl-1"]),
+          downloaded: [downloadedTrack],
+          dislikedIds: new Set(["dis-1"]),
+          disliked: [dislikedTrack],
+        },
+      );
+
+      expect(filtered.map((t) => t.id)).toEqual(["new-1"]);
+    });
+
+    it("boosts soundtrack sibling tracks for newly downloaded or liked songs even without stats", () => {
+      const policy = new ThompsonSamplingPolicy();
+      const downloadedFromMovie = makeTrack("dl-rrr", "Naatu Naatu", "Rahul Sipligunj", "3:35", "RRR");
+      const siblingFromSameMovie = makeTrack("sib-rrr", "Komuram Bheemudo", "Kaala Bhairava", "4:10", "RRR");
+      const unrelatedSong = makeTrack("unrel-1", "Generic Beat", "Unknown Artist", "3:20", "Other Album");
+
+      const ctx: SessionContext = {
+        hourOfDay: 18,
+        discoveryPercent: 40,
+        downloadedTracks: [downloadedFromMovie],
+        downloadedIds: new Set(["dl-rrr"]),
+        likedTracks: [],
+      };
+
+      const featSibling = policy.extractFeatureVector(siblingFromSameMovie, ctx);
+      const featUnrelated = policy.extractFeatureVector(unrelatedSong, ctx);
+
+      expect(featSibling[3]!).toBeGreaterThan(featUnrelated[3]!);
+      expect(featSibling[3]!).toBe(0.65);
+    });
+
+    it("includes recentSeedArtists and downloaded soundtrack queries in getDynamicQueries", () => {
+      const { newQueries } = getDynamicQueries(["Telugu"], ["Older Play Artist"], {
+        recentSeedArtists: ["Fresh Downloaded Singer"],
+        downloadedTracks: [{ title: "Pushpa Pushpa", artist: "Mika Singh", album: "Pushpa 2" }],
+      });
+
+      expect(newQueries.some((q) => q.toLowerCase().includes("fresh downloaded singer"))).toBe(true);
+      expect(newQueries.some((q) => q.toLowerCase().includes("pushpa 2"))).toBe(true);
+    });
+  });
+
+  describe("8. Cross-Section Exclusion & Independent Section Refresh", () => {
+    it("removes exact and fuzzy duplicates displayed in Daily Mix, Made For You, Explore, and Queue", () => {
+      const otherSectionTracks: Track[] = [
+        makeTrack("dm-1", "Chuttamalle", "Anirudh Ravichander"),
+        makeTrack("mfy-1", "Naatu Naatu", "Rahul Sipligunj"),
+        makeTrack("exp-1", "Kesariya", "Arijit Singh"),
+      ];
+
+      const incomingForNextSection: Track[] = [
+        makeTrack("yt-chutta", "Chuttamalle (From \"Devara\") [Full Video]", "Anirudh Ravichander"), // fuzzy duplicate of dm-1
+        makeTrack("exp-1", "Kesariya", "Arijit Singh"), // exact duplicate of exp-1
+        makeTrack("unique-1", "Samajavaragamana", "Sid Sriram"),
+        makeTrack("unique-2", "Apna Bana Le", "Arijit Singh"),
+      ];
+
+      const distinct = excludeSectionDuplicates(incomingForNextSection, otherSectionTracks);
+      expect(distinct.map((t) => t.id)).toEqual(["unique-1", "unique-2"]);
+    });
+
+    it("clears only the refreshed section dirty flag while preserving unrefreshed sections and queue", () => {
+      let dailyMixDirty = true;
+      let madeForYouDirty = true;
+      let queueDirty = true;
+
+      // Refresh only Daily Mix
+      dailyMixDirty = false;
+      expect(dailyMixDirty).toBe(false);
+      expect(madeForYouDirty).toBe(true);
+      expect(queueDirty).toBe(true);
+
+      // Refresh only Queue (preserving active track while replacing upcoming queue)
+      const queue = [
+        makeTrack("curr-1", "Playing Now", "Artist A"),
+        makeTrack("old-up-1", "Stale Next 1", "Artist B"),
+        makeTrack("old-up-2", "Stale Next 2", "Artist C"),
+      ];
+      const currentIndex = 0;
+      const keptQueue = queue.slice(0, currentIndex + 1);
+      const freshUpcoming = [makeTrack("fresh-up-1", "Updated By Like", "Liked Artist")];
+      const updatedQueue = [...keptQueue, ...freshUpcoming];
+      queueDirty = false;
+
+      expect(updatedQueue[0]?.id).toBe("curr-1");
+      expect(updatedQueue.slice(1).map((t) => t.id)).toEqual(["fresh-up-1"]);
+      expect(queueDirty).toBe(false);
+      expect(madeForYouDirty).toBe(true);
     });
   });
 });

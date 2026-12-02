@@ -201,6 +201,7 @@ export const getSongRadio = createServerFn({ method: "POST" })
 
 const RecommendInput = z.object({
   liked: z.array(z.string()).max(40).default([]),
+  downloaded: z.array(z.string()).max(40).default([]),
   recent: z.array(z.string()).max(40).default([]),
   disliked: z.array(z.string()).max(40).default([]),
   sequence: z.array(z.string()).max(20).default([]),
@@ -210,6 +211,7 @@ const RecommendInput = z.object({
   count: z.number().min(1).max(100).optional(),
   page: z.number().min(1).max(50).default(1).optional(),
   artists: z.array(z.string()).max(20).default([]),
+  recentSeedArtists: z.array(z.string()).max(16).default([]),
   languages: z.array(z.string()).max(10).default([]),
   refreshNonce: z.union([z.string(), z.number()]).optional(),
   discovery: z.number().min(0).max(100).default(40),
@@ -242,11 +244,129 @@ const DIVERSE_THEMES = [
   `classics`,
 ];
 
+function computeRefreshShift(refreshNonce?: string | number | undefined, mod = 13): number {
+  if (refreshNonce === undefined || refreshNonce === null || refreshNonce === "") return 0;
+  const nonceNum =
+    typeof refreshNonce === "number"
+      ? Math.abs(refreshNonce)
+      : Math.abs(
+          String(refreshNonce)
+            .split("")
+            .reduce((acc, c) => ((acc << 5) - acc + c.charCodeAt(0)) | 0, 0),
+        );
+  return nonceNum > 0 ? (nonceNum % mod) + 1 : 0;
+}
+
+function rotateItems<T>(arr: readonly T[], offset: number): T[] {
+  if (arr.length === 0) return [];
+  const normalized = ((offset % arr.length) + arr.length) % arr.length;
+  return [...arr.slice(normalized), ...arr.slice(0, normalized)];
+}
+
+/**
+ * Generates rotated queries directly from the listener's newest liked & downloaded
+ * artists, composers, and soundtrack albums so every Refresh surfaces updated picks.
+ */
+function buildRecentTasteSeedQueries(options: {
+  recentSeedArtists?: readonly string[] | undefined;
+  liked?: readonly string[] | undefined;
+  downloaded?: readonly string[] | undefined;
+  topComposers?: readonly string[] | undefined;
+  topSoundtracks?: readonly string[] | undefined;
+  penalizedArtists?: readonly string[] | undefined;
+  primaryLang?: string | undefined;
+  refreshShift: number;
+}): { newSeeds: string[]; oldSeeds: string[] } {
+  const penalizedSet = new Set((options.penalizedArtists ?? []).map((a) => norm(a)));
+  const langQualifier = options.primaryLang ? ` ${options.primaryLang}` : "";
+  const newSeeds: string[] = [];
+  const oldSeeds: string[] = [];
+  const seen = new Set<string>();
+
+  const pushUnique = (target: string[], q: string) => {
+    const clean = q.trim();
+    const k = clean.toLowerCase();
+    if (!clean || seen.has(k)) return;
+    seen.add(k);
+    target.push(clean);
+  };
+
+  const newTemplates = ["songs", "latest hits", "movie songs", "best tracks"];
+  const oldTemplates = ["melodies", "evergreen songs", "classic hits"];
+  const seedArtists = (options.recentSeedArtists ?? [])
+    .map((a) => a.trim())
+    .filter((a) => a && !penalizedSet.has(norm(a)));
+
+  seedArtists.slice(0, 6).forEach((art, idx) => {
+    const tplNew = newTemplates[(options.refreshShift + idx) % newTemplates.length]!;
+    const tplOld = oldTemplates[(options.refreshShift + idx) % oldTemplates.length]!;
+    pushUnique(newSeeds, `${art}${langQualifier} ${tplNew}`);
+    pushUnique(oldSeeds, `${art}${langQualifier} ${tplOld}`);
+  });
+
+  for (const st of (options.topSoundtracks ?? []).slice(0, 2)) {
+    pushUnique(newSeeds, `${st}${langQualifier} soundtrack songs`);
+  }
+  for (const comp of (options.topComposers ?? []).slice(0, 2)) {
+    if (!penalizedSet.has(norm(comp))) {
+      pushUnique(newSeeds, `${comp}${langQualifier} hit songs`);
+    }
+  }
+
+  const labelTracks = [...(options.downloaded ?? []), ...(options.liked ?? [])]
+    .slice(0, 12)
+    .map((l) => ({ id: "", title: l.split(" — ")[0] || l, artist: extractArtistFromLabel(l) }));
+  if (labelTracks.length > 0) {
+    for (const q of generateSoundtrackCrossPollinationQueries(labelTracks, 2)) {
+      pushUnique(newSeeds, q);
+    }
+  }
+
+  return { newSeeds, oldSeeds };
+}
+
+/** Ensures every query batch retains guaranteed taste-seed slots alongside fresh exploratory queries. */
+function selectSeededBatchQueries(
+  seedQueries: readonly string[],
+  baseQueries: readonly string[],
+  totalLimit: number,
+  minSeedSlots: number,
+  refreshShift: number,
+  isRefresh: boolean,
+): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const add = (q: string) => {
+    const k = q.trim().toLowerCase();
+    if (!k || seen.has(k)) return;
+    seen.add(k);
+    out.push(q);
+  };
+
+  const rotatedSeeds = rotateItems(seedQueries, refreshShift);
+  for (const q of rotatedSeeds.slice(0, minSeedSlots)) {
+    add(q);
+  }
+  const rotatedBase = isRefresh
+    ? shuffleArray(rotateItems(baseQueries, refreshShift))
+    : rotateItems(baseQueries, refreshShift);
+  for (const q of rotatedBase) {
+    if (out.length >= totalLimit) break;
+    add(q);
+  }
+  for (const q of rotatedSeeds) {
+    if (out.length >= totalLimit) break;
+    add(q);
+  }
+  return out.slice(0, totalLimit);
+}
+
 export function getDynamicQueries(
   languages: string[],
   userArtists: string[],
   options?: {
     affinityArtists?: string[] | undefined;
+    recentSeedArtists?: string[] | undefined;
     penalizedArtists?: string[] | undefined;
     relatedArtists?: string[] | undefined;
     discovery?: number | undefined;
@@ -258,11 +378,13 @@ export function getDynamicQueries(
     topComposers?: string[] | undefined;
     topSoundtracks?: string[] | undefined;
     likedTracks?: readonly any[] | undefined;
+    downloadedTracks?: readonly any[] | undefined;
   },
 ): { newQueries: string[]; oldQueries: string[] } {
   let langs = languages.map((l) => l.trim()).filter(Boolean);
   const penalizedSet = new Set((options?.penalizedArtists ?? []).map((a) => a.toLowerCase().trim()));
 
+  const filteredRecentSeeds = (options?.recentSeedArtists ?? []).filter((a) => !penalizedSet.has(a.toLowerCase().trim()));
   const filteredUserArtists = userArtists.filter((a) => !penalizedSet.has(a.toLowerCase().trim()));
   const filteredAffinityArtists = (options?.affinityArtists ?? []).filter((a) => !penalizedSet.has(a.toLowerCase().trim()));
   const filteredRelatedArtists = (options?.relatedArtists ?? []).filter((a) => !penalizedSet.has(a.toLowerCase().trim()));
@@ -302,13 +424,13 @@ export function getDynamicQueries(
   const generalNewQ: string[] = [];
   const generalOldQ: string[] = [];
 
-  // 1. Familiar queries for user's affinity + downloaded + favorited artists
+  // 1. Familiar queries for recent likes/downloads + affinity + historical artists
   // When user is starting fresh or has few artists, seed from the top language artists pool
   const effectiveUserArtists = filteredUserArtists.length > 0
     ? filteredUserArtists
     : langArtistPool.slice(0, 6);
 
-  const priorityArtists = [...new Set([...filteredAffinityArtists, ...effectiveUserArtists])];
+  const priorityArtists = [...new Set([...filteredRecentSeeds, ...filteredAffinityArtists, ...effectiveUserArtists])];
   const langQualifier = primaryLang ? ` ${primaryLang}` : "";
   if (priorityArtists.length > 0) {
     // Generate 1 targeted query per familiar artist to avoid flooding the batch with a single artist
@@ -395,9 +517,13 @@ export function getDynamicQueries(
     }
   }
 
-  // 3e. Soundtrack Cross-Pollination (Discover Within the Same Film)
-  if (options?.likedTracks && options.likedTracks.length > 0) {
-    const stQueries = generateSoundtrackCrossPollinationQueries(options.likedTracks, 3);
+  // 3e. Soundtrack Cross-Pollination (Discover Within the Same Film from both Likes & Downloads)
+  const crossPollinationPool = [
+    ...(options?.downloadedTracks ?? []),
+    ...(options?.likedTracks ?? []),
+  ];
+  if (crossPollinationPool.length > 0) {
+    const stQueries = generateSoundtrackCrossPollinationQueries(crossPollinationPool, 4);
     for (const q of stQueries) {
       generalNewQ.push(q);
     }
@@ -577,6 +703,7 @@ function matchesExclusionSet(
 
 async function getLocalPicks(data: {
   artists: string[];
+  recentSeedArtists?: string[] | undefined;
   currentArtist?: string | undefined;
   mode?: "feed" | "discover" | "nextup" | undefined;
   count?: number | undefined;
@@ -585,6 +712,7 @@ async function getLocalPicks(data: {
   refreshNonce?: string | number | undefined;
   exclude?: string[] | undefined;
   liked?: string[] | undefined;
+  downloaded?: string[] | undefined;
   discovery?: number | undefined;
   affinityArtists?: string[] | undefined;
   penalizedArtists?: string[] | undefined;
@@ -601,23 +729,31 @@ async function getLocalPicks(data: {
   const count = data.count ?? 28;
   const page = Math.max(1, data.page ?? 1);
   const bypassCache = !!data.refreshNonce || page > 1;
-  const artists = data.artists.map((a) => a.trim()).filter(Boolean);
+  const artists = [...new Set([...(data.recentSeedArtists ?? []), ...data.artists].map((a) => a.trim()).filter(Boolean))];
   const languages = (data.languages ?? []).map((l) => l.trim()).filter(Boolean);
   const excludeSet = buildTrackLabelExclusionSet(data.exclude ?? []);
   const recentSeenSet = new Set((data.recentSeenIds ?? []).map((id) => id.toLowerCase().trim()));
   const likedSet = buildTrackLabelExclusionSet(data.liked ?? []);
+  const downloadedSet = buildTrackLabelExclusionSet(data.downloaded ?? []);
   const penalizedSet = new Set((data.penalizedArtists ?? []).map((s) => norm(s)));
   const isNewUser = Boolean(
-    data.isNewUser ?? (artists.length === 0 && (data.affinityArtists?.length ?? 0) === 0 && (data.exclude?.length ?? 0) === 0),
+    data.isNewUser ?? (
+      artists.length === 0 &&
+      (data.liked?.length ?? 0) === 0 &&
+      (data.downloaded?.length ?? 0) === 0 &&
+      (data.affinityArtists?.length ?? 0) === 0 &&
+      (data.exclude?.length ?? 0) === 0
+    ),
   );
 
-  // Filter out any excluded / recently played / liked / penalized / cross-language tracks
+  // Filter out any excluded / recently played / liked / downloaded / penalized / cross-language tracks
   const isCandidateValid = (t: Track, relaxRecentSeen = false, relaxExclusions = false) => {
     if (!t || !t.id) return false;
     if (!hasPlayableDuration(t)) return false;
     if (!relaxRecentSeen && recentSeenSet.size > 0 && recentSeenSet.has(t.id.toLowerCase().trim())) return false;
     if (!relaxExclusions && matchesExclusionSet(t.title, t.artist, t.id, excludeSet)) return false;
     if (!relaxExclusions && matchesExclusionSet(t.title, t.artist, t.id, likedSet)) return false;
+    if (!relaxExclusions && matchesExclusionSet(t.title, t.artist, t.id, downloadedSet)) return false;
     const artKey = norm(t.artist);
     if (penalizedSet.has(artKey) || penalizedSet.has(normalizeArtistAlias(t.artist))) return false;
     if (languages.length > 0 && !isLanguageConsistent(t, languages)) return false;
@@ -649,30 +785,16 @@ async function getLocalPicks(data: {
       popularQueries.push(`${lang} movie songs ${CURRENT_YEAR}`);
     }
 
-    const nonceNum =
-      typeof data.refreshNonce === "number"
-        ? Math.abs(data.refreshNonce)
-        : typeof data.refreshNonce === "string"
-          ? Math.abs(
-              data.refreshNonce.split("").reduce((acc, c) => ((acc << 5) - acc + c.charCodeAt(0)) | 0, 0),
-            )
-          : 0;
-    const refreshShift = nonceNum > 0 ? (nonceNum % 13) + 1 : 0;
+    const refreshShift = computeRefreshShift(data.refreshNonce, 13);
     const queryOffset = (page - 1) * 3 + refreshShift;
     const queryPage = Math.max(1, Math.min(3, page));
 
-    const rotateQueries = (arr: string[], offset: number) => {
-      if (arr.length === 0) return [];
-      const normalized = offset % arr.length;
-      return [...arr.slice(normalized), ...arr.slice(0, normalized)];
-    };
-
     const pickedNew = data.refreshNonce
-      ? shuffleArray(rotateQueries(newQueries, refreshShift)).slice(0, 4)
-      : rotateQueries(newQueries, queryOffset).slice(0, 4);
+      ? shuffleArray(rotateItems(newQueries, refreshShift)).slice(0, 4)
+      : rotateItems(newQueries, queryOffset).slice(0, 4);
     const pickedPopular = data.refreshNonce
-      ? shuffleArray(rotateQueries(popularQueries, refreshShift)).slice(0, 4)
-      : rotateQueries(popularQueries, queryOffset).slice(0, 4);
+      ? shuffleArray(rotateItems(popularQueries, refreshShift)).slice(0, 4)
+      : rotateItems(popularQueries, queryOffset).slice(0, 4);
 
     const [fetchedQueryCandidates, newReleasesCandidates] = await Promise.all([
       runQueryBatch([...pickedNew, ...pickedPopular], 14, true, bypassCache, queryPage),
@@ -689,7 +811,7 @@ async function getLocalPicks(data: {
     let queryCandidates = fetchedQueryCandidates;
 
     if (queryCandidates.length < 15 && queryPage > 1) {
-      const backfill = await runQueryBatch(rotateQueries([...pickedNew, ...pickedPopular], 2), 14, true, bypassCache, 1);
+      const backfill = await runQueryBatch(rotateItems([...pickedNew, ...pickedPopular], 2), 14, true, bypassCache, 1);
       queryCandidates = [...queryCandidates, ...backfill];
     }
 
@@ -741,11 +863,11 @@ async function getLocalPicks(data: {
     );
   }
 
-  // Expand with related artists via Deezer
+  // Expand with related artists via Deezer (prioritizing recent liked/downloaded seeds first)
   const relatedArtists: string[] = [];
   try {
     const { getRelatedArtists } = await import("./deezer.server");
-    const seedPool = [...(data.affinityArtists ?? []), ...artists].slice(0, 3);
+    const seedPool = [...new Set([...(data.recentSeedArtists ?? []), ...(data.affinityArtists ?? []), ...artists])].slice(0, 3);
     const settled = await Promise.allSettled(seedPool.map((a) => getRelatedArtists(a, 3)));
     for (const r of settled) {
       if (r.status === "fulfilled" && Array.isArray(r.value)) {
@@ -754,8 +876,12 @@ async function getLocalPicks(data: {
     }
   } catch {}
 
+  const toLabelTracks = (labels?: readonly string[]) =>
+    (labels ?? []).map((l) => ({ title: l.split(" — ")[0] || l, artist: extractArtistFromLabel(l) }));
+
   const { newQueries, oldQueries } = getDynamicQueries(languages, artists, {
     affinityArtists: data.affinityArtists,
+    recentSeedArtists: data.recentSeedArtists,
     penalizedArtists: data.penalizedArtists,
     relatedArtists,
     discovery: data.discovery,
@@ -766,33 +892,45 @@ async function getLocalPicks(data: {
     languageQuotas: data.languageQuotas,
     topComposers: data.topComposers,
     topSoundtracks: data.topSoundtracks,
-    likedTracks: (data.liked ?? []).map((l) => ({ title: l.split(" — ")[0] || l, artist: extractArtistFromLabel(l) })),
+    likedTracks: toLabelTracks(data.liked),
+    downloadedTracks: toLabelTracks(data.downloaded),
   });
 
-  const nonceNum =
-    typeof data.refreshNonce === "number"
-      ? Math.abs(data.refreshNonce)
-      : typeof data.refreshNonce === "string"
-        ? Math.abs(
-            data.refreshNonce.split("").reduce((acc, c) => ((acc << 5) - acc + c.charCodeAt(0)) | 0, 0),
-          )
-        : 0;
-  const refreshShift = nonceNum > 0 ? (nonceNum % 13) + 1 : 0;
+  const refreshShift = computeRefreshShift(data.refreshNonce, 13);
   const queryOffset = (page - 1) * 3 + refreshShift;
   const queryPage = Math.max(1, Math.min(3, page));
 
-  const rotateQueries = (arr: string[], offset: number) => {
-    if (arr.length === 0) return [];
-    const normalized = offset % arr.length;
-    return [...arr.slice(normalized), ...arr.slice(0, normalized)];
-  };
+  const primaryLangResolved =
+    data.primaryLanguage && languages.some((l) => l.toLowerCase() === data.primaryLanguage?.toLowerCase())
+      ? data.primaryLanguage
+      : languages[0] || "";
+  const { newSeeds, oldSeeds } = buildRecentTasteSeedQueries({
+    recentSeedArtists: data.recentSeedArtists?.length ? data.recentSeedArtists : artists.slice(0, 4),
+    liked: data.liked,
+    downloaded: data.downloaded,
+    topComposers: data.topComposers,
+    topSoundtracks: data.topSoundtracks,
+    penalizedArtists: data.penalizedArtists,
+    primaryLang: primaryLangResolved,
+    refreshShift: refreshShift + page - 1,
+  });
 
-  const pickedNew = data.refreshNonce
-    ? shuffleArray(rotateQueries(newQueries, refreshShift)).slice(0, 6)
-    : rotateQueries(newQueries, queryOffset).slice(0, 6);
-  const pickedOld = data.refreshNonce
-    ? shuffleArray(rotateQueries(oldQueries, refreshShift)).slice(0, 6)
-    : rotateQueries(oldQueries, queryOffset).slice(0, 6);
+  const pickedNew = selectSeededBatchQueries(
+    newSeeds,
+    newQueries,
+    6,
+    Math.min(3, newSeeds.length),
+    queryOffset,
+    Boolean(data.refreshNonce),
+  );
+  const pickedOld = selectSeededBatchQueries(
+    oldSeeds,
+    oldQueries,
+    6,
+    Math.min(2, oldSeeds.length),
+    queryOffset,
+    Boolean(data.refreshNonce),
+  );
 
   let [newCandidates, oldCandidates] = await Promise.all([
     runQueryBatch(pickedNew, 14, true, bypassCache, queryPage),
@@ -1175,30 +1313,44 @@ export const recommendTracks = createServerFn({ method: "POST" })
   .validator((input: unknown) => RecommendInput.parse(input))
   .handler(async ({ data }) => {
     const count = data.count ?? 30;
-    const hasTaste = data.liked.length > 0 || data.recent.length > 0;
+    const hasTaste =
+      data.liked.length > 0 ||
+      data.recent.length > 0 ||
+      (data.downloaded?.length ?? 0) > 0 ||
+      (data.downloadedArtists?.length ?? 0) > 0 ||
+      (data.recentSeedArtists?.length ?? 0) > 0;
     const isNewUser = Boolean(
       data.isNewUser ?? (!hasTaste && (data.artists?.length ?? 0) === 0 && (data.affinityArtists?.length ?? 0) === 0),
     );
 
-    const key = process.env["AI_API_KEY"];
-    if (!key) {
-      // No AI key — fall back to local YouTube-based picks with dynamic New & Old mix
+    const fallbackToLocal = async () => {
       const likedArtists = (data.liked ?? []).map(extractArtistFromLabel).filter(Boolean);
+      const downloadedTrackArtists = (data.downloaded ?? []).map(extractArtistFromLabel).filter(Boolean);
       const downloadedArtists = (data.downloadedArtists ?? []).filter(Boolean);
       const artists = [
         ...new Set(
-          [...downloadedArtists, ...(data.affinityArtists ?? []), ...likedArtists, ...(data.artists ?? [])]
+          [
+            ...(data.recentSeedArtists ?? []),
+            ...downloadedTrackArtists,
+            ...downloadedArtists,
+            ...(data.affinityArtists ?? []),
+            ...likedArtists,
+            ...(data.artists ?? []),
+          ]
             .map((s) => s.trim())
             .filter((a): a is string => !!a),
         ),
-      ].slice(0, 8);
+      ].slice(0, 10);
       const excludeList = [
         ...(data.recent ?? []),
         ...(data.liked ?? []),
+        ...(data.downloaded ?? []),
+        ...(data.disliked ?? []),
         ...(data.exclude ?? []),
       ];
       const tracks = await getLocalPicks({
         artists,
+        recentSeedArtists: data.recentSeedArtists,
         mode: "feed",
         count: data.count ?? 24,
         page: data.page ?? 1,
@@ -1207,6 +1359,7 @@ export const recommendTracks = createServerFn({ method: "POST" })
         exclude: excludeList,
         recentSeenIds: data.recentSeenIds,
         liked: data.liked,
+        downloaded: data.downloaded,
         discovery: data.discovery,
         affinityArtists: data.affinityArtists,
         penalizedArtists: data.penalizedArtists,
@@ -1220,16 +1373,23 @@ export const recommendTracks = createServerFn({ method: "POST" })
         topSoundtracks: data.topSoundtracks,
       });
       return { tracks, error: null };
+    };
+
+    const key = process.env["AI_API_KEY"];
+    if (!key) {
+      return await fallbackToLocal();
     }
 
     const { generateText } = await import("ai");
     const { createAiGatewayProvider } = await import("./ai-gateway.server");
     const sanitizedLiked = data.liked.slice(0, 20).map(sanitizePromptInput).filter(Boolean);
+    const sanitizedDownloaded = (data.downloaded ?? []).slice(0, 20).map(sanitizePromptInput).filter(Boolean);
     const sanitizedRecent = data.recent.slice(0, 20).map(sanitizePromptInput).filter(Boolean);
     const sanitizedSequence = (data.sequence ?? []).slice(0, 20).map(sanitizePromptInput).filter(Boolean);
     const sanitizedSkipped = (data.skipped ?? []).slice(0, 20).map(sanitizePromptInput).filter(Boolean);
     const sanitizedDisliked = (data.disliked ?? []).slice(0, 20).map(sanitizePromptInput).filter(Boolean);
     const sanitizedAffinity = (data.affinityArtists ?? []).slice(0, 10).map(sanitizePromptInput).filter(Boolean);
+    const sanitizedRecentSeeds = (data.recentSeedArtists ?? []).slice(0, 8).map(sanitizePromptInput).filter(Boolean);
     const sanitizedPenalized = (data.penalizedArtists ?? []).slice(0, 10).map(sanitizePromptInput).filter(Boolean);
     const sanitizedMood = sanitizePromptInput(data.mood);
     const sanitizedBrief = sanitizePromptInput(data.brief);
@@ -1247,8 +1407,11 @@ export const recommendTracks = createServerFn({ method: "POST" })
     const prompt = [
       "You map the sonic DNA of a listener's taste — tempo, pitch, instrumentation, vocal texture and energy — and read their behaviour sequentially: the order they play, replay and skip tracks.",
       hasTaste
-        ? `Songs this listener loved:\n${sanitizedLiked.join("\n") || "(none yet)"}\n\nRecently played:\n${sanitizedRecent.join("\n") || "(none yet)"}`
+        ? `Songs this listener loved (liked):\n${sanitizedLiked.join("\n") || "(none yet)"}\n\nSongs this listener downloaded for offline replay (strongest taste signal — suggest fresh songs with similar singers, composers, soundtracks, or vibes, NOT these exact songs):\n${sanitizedDownloaded.join("\n") || "(none yet)"}\n\nRecently played:\n${sanitizedRecent.join("\n") || "(none yet)"}`
         : "The listener is brand new on their first session. Strictly recommend widely loved current hits and fresh popular songs in their selected languages.",
+      sanitizedRecentSeeds.length > 0
+        ? `NEWEST TASTE SEEDS (from latest likes & downloads): Prioritize updated picks inspired by: ${sanitizedRecentSeeds.join(", ")}.`
+        : "",
       sanitizedSequence.length
         ? `Their last sessions in order, with what they did with each track:\n${sanitizedSequence.join("\n")}`
         : "",
@@ -1278,52 +1441,12 @@ export const recommendTracks = createServerFn({ method: "POST" })
       isNewUser
         ? `The listener is brand new. Recommend ${count} songs composed ONLY of brand new releases (released in ${PREV_YEAR}-${CURRENT_YEAR}) and the most popular songs that are currently trending and viral hits in their selected languages (${sanitizedLangs.join(", ")}). Absolutely DO NOT include any old, retro, vintage, 90s, or 2000s classics.`
         : `Recommend ${count} songs with a dynamic 50/50 balance: exactly 50% brand new songs (released in ${PREV_YEAR}-${CURRENT_YEAR} or current trending hits) and 50% classic evergreen songs (90s, 2000s, iconic timeless tracks). Respect tuning preferences above.`,
-      "CRITICAL: Do NOT suggest songs that are already in recently played list above. Every suggestion MUST be a different, unplayed song that the listener has not heard recently.",
+      "CRITICAL: Do NOT suggest songs that are already in liked, downloaded, or recently played lists above. Every suggestion MUST be a different, unplayed song.",
       `CRITICAL DIVERSITY INSTRUCTION: Refresh session entropy token: [${seedNonce}]. On every refresh you MUST explore completely different tracks, unexpected classics, and fresh popular hits. Do not repeat songs.`,
       'Reply with ONLY a JSON array like: [{"title":"Song name","artist":"Artist name","reason":"why, max 8 words"}]',
     ]
       .filter(Boolean)
       .join("\n");
-
-    const fallbackToLocal = async () => {
-      const likedArtists = (data.liked ?? []).map(extractArtistFromLabel).filter(Boolean);
-      const downloadedArtists = (data.downloadedArtists ?? []).filter(Boolean);
-      const artists = [
-        ...new Set(
-          [...downloadedArtists, ...(data.affinityArtists ?? []), ...likedArtists, ...(data.artists ?? [])]
-            .map((s) => s.trim())
-            .filter((a): a is string => !!a),
-        ),
-      ].slice(0, 8);
-      const excludeList = [
-        ...(data.recent ?? []),
-        ...(data.liked ?? []),
-        ...(data.exclude ?? []),
-      ];
-      const tracks = await getLocalPicks({
-        artists,
-        mode: "feed",
-        count: data.count ?? 24,
-        page: data.page ?? 1,
-        languages: data.languages,
-        refreshNonce: data.refreshNonce,
-        exclude: excludeList,
-        recentSeenIds: data.recentSeenIds,
-        liked: data.liked,
-        discovery: data.discovery,
-        affinityArtists: data.affinityArtists,
-        penalizedArtists: data.penalizedArtists,
-        clientHour: data.clientHour,
-        isNewUser,
-        mood: data.mood,
-        primaryLanguage: data.primaryLanguage,
-        languageWeights: data.languageWeights,
-        languageQuotas: data.languageQuotas,
-        topComposers: data.topComposers,
-        topSoundtracks: data.topSoundtracks,
-      });
-      return { tracks, error: null };
-    };
 
     let raw = "";
     try {
@@ -1350,6 +1473,7 @@ export const recommendTracks = createServerFn({ method: "POST" })
 
     const recentSet = buildTrackLabelExclusionSet(data.recent);
     const likedSet = buildTrackLabelExclusionSet(data.liked ?? []);
+    const downloadedSet = buildTrackLabelExclusionSet(data.downloaded ?? []);
     const excludeSet = buildTrackLabelExclusionSet(data.exclude ?? []);
     const recentSeenSet = new Set((data.recentSeenIds ?? []).map((id) => id.toLowerCase().trim()));
     const penalizedSet = new Set((data.penalizedArtists ?? []).map((s) => norm(s)));
@@ -1359,6 +1483,7 @@ export const recommendTracks = createServerFn({ method: "POST" })
         const artKey = norm(p.artist);
         if (matchesExclusionSet(p.title, p.artist, undefined, recentSet)) return false;
         if (matchesExclusionSet(p.title, p.artist, undefined, likedSet)) return false;
+        if (matchesExclusionSet(p.title, p.artist, undefined, downloadedSet)) return false;
         if (matchesExclusionSet(p.title, p.artist, undefined, excludeSet)) return false;
         if (penalizedSet.has(artKey) || penalizedSet.has(normalizeArtistAlias(p.artist))) return false;
         return true;
@@ -1393,6 +1518,7 @@ export const recommendTracks = createServerFn({ method: "POST" })
         if (data.languages.length > 0 && !isLanguageConsistent(t, data.languages)) continue;
         if (recentSeenSet.size > 0 && recentSeenSet.has(t.id.toLowerCase().trim())) continue;
         if (matchesExclusionSet(t.title, t.artist, t.id, recentSet)) continue;
+        if (matchesExclusionSet(t.title, t.artist, t.id, downloadedSet)) continue;
         if (matchesExclusionSet(t.title, t.artist, t.id, excludeSet)) continue;
         resolved.push(t);
       }
@@ -1730,7 +1856,15 @@ function seededShuffleArray<T>(array: T[], seedStr: string): T[] {
 const DailyMixInput = z.object({
   languages: z.array(z.string()).max(10).default([]),
   artists: z.array(z.string()).max(20).default([]),
+  recentSeedArtists: z.array(z.string()).max(16).default([]),
   liked: z.array(z.string()).max(30).default([]),
+  downloaded: z.array(z.string()).max(30).default([]),
+  downloadedArtists: z.array(z.string()).max(30).optional(),
+  disliked: z.array(z.string()).max(30).default([]),
+  affinityArtists: z.array(z.string()).max(20).default([]),
+  penalizedArtists: z.array(z.string()).max(20).default([]),
+  topComposers: z.array(z.string()).max(20).default([]).optional(),
+  topSoundtracks: z.array(z.string()).max(20).default([]).optional(),
   dateSeed: z.string().optional(),
   refreshNonce: z.union([z.string(), z.number()]).optional(),
   page: z.number().min(1).max(50).optional(),
@@ -1756,36 +1890,72 @@ export const getDailyMix = createServerFn({ method: "POST" })
     const dateSeed = data.refreshNonce
       ? `${data.dateSeed || new Date().toISOString().slice(0, 10)}-${data.refreshNonce}`
       : (data.dateSeed || new Date().toISOString().slice(0, 10));
-    const artists = data.artists.map((a) => a.trim()).filter(Boolean);
+    const recentSeeds = (data.recentSeedArtists ?? []).map((a) => a.trim()).filter(Boolean);
+    const downloadedTrackArtists = (data.downloaded ?? []).map(extractArtistFromLabel).filter(Boolean);
+    const likedArtists = (data.liked ?? []).map(extractArtistFromLabel).filter(Boolean);
+    const artists = [
+      ...new Set([
+        ...recentSeeds,
+        ...downloadedTrackArtists,
+        ...(data.downloadedArtists ?? []),
+        ...likedArtists,
+        ...(data.artists ?? []),
+      ].map((a) => a.trim()).filter(Boolean)),
+    ];
     const languages = data.languages.map((l) => l.trim()).filter(Boolean);
-    const isNewUser = Boolean(data.isNewUser ?? (artists.length === 0 && (data.liked?.length ?? 0) === 0));
+    const hasTaste =
+      artists.length > 0 ||
+      (data.liked?.length ?? 0) > 0 ||
+      (data.downloaded?.length ?? 0) > 0 ||
+      (data.affinityArtists?.length ?? 0) > 0;
+    const isNewUser = Boolean(data.isNewUser ?? !hasTaste);
+    const toLabelTracks = (labels?: readonly string[]) =>
+      (labels ?? []).map((l) => ({ title: l.split(" — ")[0] || l, artist: extractArtistFromLabel(l) }));
+
     const { newQueries, oldQueries } = getDynamicQueries(languages, artists, {
+      recentSeedArtists: recentSeeds,
+      affinityArtists: data.affinityArtists,
+      penalizedArtists: data.penalizedArtists,
       primaryLanguage: data.primaryLanguage,
       languageWeights: data.languageWeights,
       languageQuotas: data.languageQuotas,
+      topComposers: data.topComposers,
+      topSoundtracks: data.topSoundtracks,
+      likedTracks: toLabelTracks(data.liked),
+      downloadedTracks: toLabelTracks(data.downloaded),
     });
 
     const page = data.page ?? 1;
-    const nonceNum =
-      typeof data.refreshNonce === "number"
-        ? Math.abs(data.refreshNonce)
-        : typeof data.refreshNonce === "string"
-          ? Math.abs(
-              data.refreshNonce.split("").reduce((acc, c) => ((acc << 5) - acc + c.charCodeAt(0)) | 0, 0),
-            )
-          : 0;
-    const refreshShift = nonceNum > 0 ? (nonceNum % 11) + page : 0;
+    const refreshShift = computeRefreshShift(data.refreshNonce, 11) + (page > 1 ? page : 0);
 
-    const rotateQueries = (arr: string[], offset: number) => {
-      if (arr.length === 0) return [];
-      const normalized = offset % arr.length;
-      return [...arr.slice(normalized), ...arr.slice(0, normalized)];
-    };
+    const primaryLangResolved =
+      data.primaryLanguage && languages.some((l) => l.toLowerCase() === data.primaryLanguage?.toLowerCase())
+        ? data.primaryLanguage
+        : languages[0] || "";
+    const { newSeeds, oldSeeds } = buildRecentTasteSeedQueries({
+      recentSeedArtists: recentSeeds.length > 0 ? recentSeeds : artists.slice(0, 4),
+      liked: data.liked,
+      downloaded: data.downloaded,
+      topComposers: data.topComposers,
+      topSoundtracks: data.topSoundtracks,
+      penalizedArtists: data.penalizedArtists,
+      primaryLang: primaryLangResolved,
+      refreshShift,
+    });
 
-    // Pick dynamic new queries and dynamic old queries (randomized on refresh, seeded on daily view)
-    const pickedNew = data.refreshNonce
-      ? shuffleArray(rotateQueries(newQueries, refreshShift)).slice(0, 4)
-      : seededShuffleArray(newQueries, `${dateSeed}-new`).slice(0, 4);
+    // Pick dynamic new queries (guaranteeing recent liked/downloaded seeds when user has taste)
+    const pickedNew = isNewUser
+      ? (data.refreshNonce
+          ? shuffleArray(rotateItems(newQueries, refreshShift)).slice(0, 4)
+          : seededShuffleArray(newQueries, `${dateSeed}-new`).slice(0, 4))
+      : selectSeededBatchQueries(
+          newSeeds,
+          data.refreshNonce ? newQueries : seededShuffleArray(newQueries, `${dateSeed}-new`),
+          4,
+          Math.min(2, newSeeds.length),
+          refreshShift,
+          Boolean(data.refreshNonce),
+        );
 
     let pickedQueries: string[];
     if (isNewUser) {
@@ -1793,7 +1963,7 @@ export const getDailyMix = createServerFn({ method: "POST" })
       const activeLangs = languages.length > 0 ? languages : ["Telugu", "Hindi", "Tamil", "English", "Punjabi"];
       for (const lang of activeLangs) {
         const langArtists = LANGUAGE_ARTISTS[lang] || [];
-        const topLangArtists = rotateQueries(langArtists, refreshShift).slice(0, 4);
+        const topLangArtists = rotateItems(langArtists, refreshShift).slice(0, 4);
         for (const a of topLangArtists) {
           popularQueries.push(`${a} soundtrack songs`);
           popularQueries.push(`${a} melody songs`);
@@ -1803,23 +1973,28 @@ export const getDailyMix = createServerFn({ method: "POST" })
         popularQueries.push(`${lang} melody mix`);
       }
       const pickedPopular = data.refreshNonce
-        ? shuffleArray(rotateQueries(popularQueries, refreshShift)).slice(0, 4)
+        ? shuffleArray(rotateItems(popularQueries, refreshShift)).slice(0, 4)
         : seededShuffleArray(popularQueries, `${dateSeed}-popular`).slice(0, 4);
       pickedQueries = [...pickedNew, ...pickedPopular];
     } else {
-      const pickedOld = data.refreshNonce
-        ? shuffleArray(rotateQueries(oldQueries, refreshShift)).slice(0, 4)
-        : seededShuffleArray(oldQueries, `${dateSeed}-old`).slice(0, 4);
-      // Generate artist-specific mix queries (radio mix, best songs) instead of copying Explore trending/new releases
+      const pickedOld = selectSeededBatchQueries(
+        oldSeeds,
+        data.refreshNonce ? oldQueries : seededShuffleArray(oldQueries, `${dateSeed}-old`),
+        4,
+        Math.min(2, oldSeeds.length),
+        refreshShift,
+        Boolean(data.refreshNonce),
+      );
+      // Generate artist-specific mix queries (recent liked/downloaded first, then top artists)
       const artistMixQueries: string[] = [];
       for (const art of artists.slice(0, 6)) {
         artistMixQueries.push(`${art} radio mix`);
         artistMixQueries.push(`best of ${art}`);
       }
       const pickedArtistMix = data.refreshNonce
-        ? shuffleArray(rotateQueries(artistMixQueries, refreshShift)).slice(0, 4)
+        ? shuffleArray(rotateItems(artistMixQueries, refreshShift)).slice(0, 4)
         : seededShuffleArray(artistMixQueries, `${dateSeed}-art`).slice(0, 4);
-      pickedQueries = [...pickedNew, ...pickedOld, ...pickedArtistMix];
+      pickedQueries = [...new Set([...pickedNew, ...pickedOld, ...pickedArtistMix])];
     }
 
     let queryCandidates = await runQueryBatch(pickedQueries, 12, true, bypassCache, page);
@@ -1832,61 +2007,26 @@ export const getDailyMix = createServerFn({ method: "POST" })
     const seenKeys = new Set<string>();
     const deduplicatedCandidates: Track[] = [];
 
-    const likedSet = new Set((data.liked || []).map((s) => norm(s)));
-    const likedTitleSet = new Set((data.liked || []).map((s) => {
-      const t = s.includes(" — ") ? s.split(" — ")[0] : s.includes(" - ") ? s.split(" - ")[0] : s;
-      return norm(t || "");
-    }));
-    const excludeSet = new Set<string>();
-    for (const rawId of data.recentSeenIds || []) {
-      if (rawId) {
-        const cleanId = rawId.trim();
-        excludeSet.add(cleanId.toLowerCase());
-        excludeSet.add(norm(cleanId));
-      }
-    }
-    for (const raw of data.exclude || []) {
-      if (!raw) continue;
-      const cleanRaw = raw.trim();
-      excludeSet.add(cleanRaw.toLowerCase());
-      excludeSet.add(norm(cleanRaw));
-      if (cleanRaw.includes(" — ") || cleanRaw.includes(" - ")) {
-        const parts = cleanRaw.split(/ — | - /);
-        const titlePart = parts[0]?.trim() || "";
-        const artistPart = parts[1]?.trim() || "";
-        if (titlePart) {
-          excludeSet.add(norm(titlePart));
-          excludeSet.add(norm(cleanSongTitle(titlePart)));
-          if (artistPart) {
-            excludeSet.add(getTrackDedupeKey(titlePart, artistPart));
-            excludeSet.add(norm(`${titlePart} ${artistPart}`));
-            excludeSet.add(norm(`${artistPart} ${titlePart}`));
-          }
-        }
-      }
-    }
+    const likedSet = buildTrackLabelExclusionSet(data.liked ?? []);
+    const downloadedSet = buildTrackLabelExclusionSet(data.downloaded ?? []);
+    const dislikedSet = buildTrackLabelExclusionSet(data.disliked ?? []);
+    const penalizedSet = new Set((data.penalizedArtists ?? []).map((a) => norm(a)));
+    const excludeSet = buildTrackLabelExclusionSet([
+      ...(data.exclude ?? []),
+      ...(data.recentSeenIds ?? []),
+    ]);
 
     for (const t of queryCandidates) {
       if (!t || !t.id || seenIds.has(t.id)) continue;
       const key = getTrackDedupeKey(t.title, t.artist);
       if (key && seenKeys.has(key)) continue;
-      const titleKey = norm(t.title);
-      const titleCleanKey = norm(cleanSongTitle(t.title));
-      const titleArtistKey = norm(`${t.title} ${t.artist}`);
-      const artistTitleKey = norm(`${t.artist} ${t.title}`);
+      const artKey = norm(t.artist);
+      if (penalizedSet.has(artKey) || penalizedSet.has(normalizeArtistAlias(t.artist))) continue;
       if (
-        likedSet.has(key) ||
-        likedTitleSet.has(titleKey) ||
-        likedTitleSet.has(titleCleanKey)
-      ) continue;
-      if (
-        excludeSet.has(t.id.toLowerCase()) ||
-        excludeSet.has(norm(t.id)) ||
-        (key && excludeSet.has(key)) ||
-        excludeSet.has(titleKey) ||
-        excludeSet.has(titleCleanKey) ||
-        excludeSet.has(titleArtistKey) ||
-        excludeSet.has(artistTitleKey)
+        matchesExclusionSet(t.title, t.artist, t.id, likedSet) ||
+        matchesExclusionSet(t.title, t.artist, t.id, downloadedSet) ||
+        matchesExclusionSet(t.title, t.artist, t.id, dislikedSet) ||
+        matchesExclusionSet(t.title, t.artist, t.id, excludeSet)
       ) continue;
       if (key) seenKeys.add(key);
       seenIds.add(t.id);

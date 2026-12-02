@@ -64,6 +64,39 @@ function isSaavnCdnUrl(urlStr: string | null | undefined): boolean {
 }
 
 /**
+ * Reliable connectivity probe that catches Android WebView / mobile cases where
+ * `navigator.onLine` stays `true` even though the device has no internet access.
+ * Uses `/api/range` (excluded from Service Worker cache) so cached responses never
+ * produce false-online results.
+ */
+async function probeLikelyOffline(timeoutMs = 1500): Promise<boolean> {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return true;
+  }
+  if (
+    typeof window === "undefined" ||
+    typeof fetch !== "function" ||
+    !/^https?:/i.test(window.location?.origin || "")
+  ) {
+    return false;
+  }
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    await fetch(`/api/range?_offline_probe=${Date.now()}`, {
+      method: "HEAD",
+      cache: "no-store",
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    return false;
+  } catch {
+    return true;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/**
  * HTML5-Audio + Web Audio API backed player with Spotify-like background playback,
  * screen-off & lockscreen continuous playback, 10-band hardware equalizer, sound presets,
  * gapless pre-buffering, speed adjustment, and offline caching.
@@ -112,9 +145,12 @@ export function useAudioPlayer(options: {
   /** Probe the X-MelodyMap-Source header via a lightweight HEAD request. */
   const sourceProbeAbortRef = useRef<AbortController | null>(null);
   const detectStreamSource = useCallback((url: string) => {
-    // Only probe same-origin proxy URLs (not direct CDN/offline blob URLs)
-    if (!url.includes("/api/stream/")) {
-      setStreamSource(null);
+    // Only probe same-origin proxy URLs when online (not direct CDN/offline blob URLs)
+    if (
+      !url.includes("/api/stream/") ||
+      (typeof navigator !== "undefined" && navigator.onLine === false)
+    ) {
+      setStreamSource(url.startsWith("blob:") ? "offline" : null);
       return;
     }
     sourceProbeAbortRef.current?.abort();
@@ -1125,6 +1161,7 @@ export function useAudioPlayer(options: {
           reconnectAttemptsRef.current = 0;
           setIsReconnecting(false);
           isRetryingRef.current = false;
+          wantPlayRef.current = false;
           onErrorRef.current?.("You are offline. Check your internet connection.", {
             code: "OFFLINE",
             isOffline: true,
@@ -1133,70 +1170,107 @@ export function useAudioPlayer(options: {
           return;
         }
 
-        // Case 1: Recoverable network error mid-stream (code 2 = MEDIA_ERR_NETWORK)
-        if (wantPlayRef.current && audio.error.code === 2) {
-          console.warn("[MelodyMap] Audio network error (MEDIA_ERR_NETWORK), attempting mid-song reconnect.");
-          triggerReconnect();
-          return;
-        }
+        const errSnapshot = audio.error;
+        const srcSnapshot = audio.src;
+        const sessionSnapshot = playbackSessionRef.current;
 
-        // Case 2: Source not supported (code 4 = MEDIA_ERR_SRC_NOT_SUPPORTED)
-        // If a direct CDN URL failed, attempt falling back to server stream proxy ONCE
-        if (
-          wantPlayRef.current &&
-          audio.error.code === 4 &&
-          currentDirectUrlRef.current &&
-          audio.src.includes(currentDirectUrlRef.current)
-        ) {
-          if (hasFullLengthDirectSource(activeId)) {
-            // Direct full-length sources (story:, podcast:, saavn:) cannot fall back to the YouTube stream proxy.
-            // Attempt mid-song reconnection from last known position.
-            console.warn("[MelodyMap] Direct CDN source interrupted, attempting reconnect for", activeId);
+        const handleOnlineAudioError = () => {
+          if (playbackSessionRef.current !== sessionSnapshot || currentTrackIdRef.current !== activeId) {
+            return;
+          }
+
+          // Case 1: Recoverable network error mid-stream (code 2 = MEDIA_ERR_NETWORK)
+          if (wantPlayRef.current && errSnapshot.code === 2) {
+            console.warn("[MelodyMap] Audio network error (MEDIA_ERR_NETWORK), attempting mid-song reconnect.");
             triggerReconnect();
             return;
           }
-          console.warn("[MelodyMap] Direct CDN source failed, falling back to stream proxy for", activeId);
-          currentDirectUrlRef.current = null;
-          const fallbackProxyUrl = streamUrl(
-            activeId,
-            undefined,
-            currentTrackMetaRef.current?.title,
-            currentTrackMetaRef.current?.artist,
-          );
-          setStream(fallbackProxyUrl, lastValidPositionRef.current || 0);
+
+          // Case 2: Source not supported (code 4 = MEDIA_ERR_SRC_NOT_SUPPORTED)
+          // If a direct CDN URL failed, attempt falling back to server stream proxy ONCE
+          if (
+            wantPlayRef.current &&
+            errSnapshot.code === 4 &&
+            currentDirectUrlRef.current &&
+            srcSnapshot.includes(currentDirectUrlRef.current)
+          ) {
+            if (hasFullLengthDirectSource(activeId)) {
+              // Direct full-length sources (story:, podcast:, saavn:) cannot fall back to the YouTube stream proxy.
+              // Attempt mid-song reconnection from last known position.
+              console.warn("[MelodyMap] Direct CDN source interrupted, attempting reconnect for", activeId);
+              triggerReconnect();
+              return;
+            }
+            console.warn("[MelodyMap] Direct CDN source failed, falling back to stream proxy for", activeId);
+            currentDirectUrlRef.current = null;
+            const fallbackProxyUrl = streamUrl(
+              activeId,
+              undefined,
+              currentTrackMetaRef.current?.title,
+              currentTrackMetaRef.current?.artist,
+            );
+            setStream(fallbackProxyUrl, lastValidPositionRef.current || 0);
+            return;
+          }
+
+          // Case 3: Permanent failure (code 4 / code 3 / invalid source)
+          clearPendingTimers();
+          reconnectAttemptsRef.current = 0;
+          setIsReconnecting(false);
+
+          let specificMessage: string;
+          let errorCode: AudioPlayerErrorDetails["code"] = "UNKNOWN_ERROR";
+
+          if (errSnapshot.code === 3) {
+            errorCode = "DECODE_ERROR";
+            specificMessage = "Audio decode failed. The audio format may not be supported by this device.";
+          } else if (errSnapshot.code === 4) {
+            errorCode = "SRC_NOT_SUPPORTED";
+            if (activeId.startsWith("podcast:")) {
+              specificMessage = "Podcast episode source is unavailable or unreachable.";
+            } else {
+              specificMessage = "Audio stream unavailable for this track.";
+            }
+          } else if (errSnapshot.code === 2) {
+            errorCode = "NETWORK_ERROR";
+            specificMessage = "Network connection failed while streaming audio.";
+          } else {
+            specificMessage = errSnapshot.message || "An audio playback error occurred.";
+          }
+
+          onErrorRef.current?.(specificMessage, {
+            code: errorCode,
+            isOffline: false,
+            error: errSnapshot,
+          });
+        };
+
+        // Android WebView often keeps navigator.onLine === true when offline.
+        // Verify real reachability before starting a 5x reconnect storm or auto-skip cascade.
+        if ((errSnapshot.code === 2 || errSnapshot.code === 4) && !srcSnapshot.startsWith("blob:")) {
+          void probeLikelyOffline().then((reallyOffline) => {
+            if (playbackSessionRef.current !== sessionSnapshot || currentTrackIdRef.current !== activeId) {
+              return;
+            }
+            if (reallyOffline) {
+              clearPendingTimers();
+              reconnectAttemptsRef.current = 0;
+              setIsReconnecting(false);
+              isRetryingRef.current = false;
+              wantPlayRef.current = false;
+              onErrorRef.current?.("You are offline. Check your internet connection.", {
+                code: "OFFLINE",
+                isOffline: true,
+                error: errSnapshot,
+              });
+              return;
+            }
+            handleOnlineAudioError();
+          });
           return;
         }
 
-        // Case 3: Permanent failure (code 4 / code 3 / invalid source)
-        clearPendingTimers();
-        reconnectAttemptsRef.current = 0;
-        setIsReconnecting(false);
-
-        let specificMessage: string;
-        let errorCode: AudioPlayerErrorDetails["code"] = "UNKNOWN_ERROR";
-
-        if (audio.error.code === 3) {
-          errorCode = "DECODE_ERROR";
-          specificMessage = "Audio decode failed. The audio format may not be supported by this device.";
-        } else if (audio.error.code === 4) {
-          errorCode = "SRC_NOT_SUPPORTED";
-          if (activeId.startsWith("podcast:")) {
-            specificMessage = "Podcast episode source is unavailable or unreachable.";
-          } else {
-            specificMessage = "Audio stream unavailable for this track.";
-          }
-        } else if (audio.error.code === 2) {
-          errorCode = "NETWORK_ERROR";
-          specificMessage = "Network connection failed while streaming audio.";
-        } else {
-          specificMessage = audio.error.message || "An audio playback error occurred.";
-        }
-
-        onErrorRef.current?.(specificMessage, {
-          code: errorCode,
-          isOffline: false,
-          error: audio.error,
-        });
+        handleOnlineAudioError();
       }
     };
 
@@ -1424,7 +1498,7 @@ export function useAudioPlayer(options: {
       skippedSegmentsRef.current.clear();
       setStreamSource(null);
 
-      if (!sanitized && id) {
+      if (!sanitized && id && (typeof navigator === "undefined" || navigator.onLine !== false)) {
         void fetchSponsorBlockSegments(id).then((segs) => {
           if (playbackSessionRef.current === session && currentTrackIdRef.current === id) {
             sponsorSegmentsRef.current = segs;
@@ -1483,7 +1557,7 @@ export function useAudioPlayer(options: {
       skippedSegmentsRef.current.clear();
       setStreamSource(null);
 
-      if (!sanitized && id) {
+      if (!sanitized && id && (typeof navigator === "undefined" || navigator.onLine !== false)) {
         void fetchSponsorBlockSegments(id).then((segs) => {
           if (playbackSessionRef.current === session && currentTrackIdRef.current === id) {
             sponsorSegmentsRef.current = segs;

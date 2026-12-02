@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import {
   Compass,
   Loader2,
@@ -35,42 +35,36 @@ import { sleepTimerService } from "@/lib/sleep-timer";
 import { App } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
 import { DownloadFloatingPill } from "@/components/music/ui/DownloadAnimation";
+import { FullScreenPlayer } from "@/components/music/ui/FullScreenPlayer";
+import { SongOptionsModal } from "@/components/music/ui/SongOptionsModal";
+import { SleepTimerModal } from "@/components/music/ui/SleepTimerModal";
+import { ShareModal } from "@/components/music/ui/ShareModal";
+import { ConfirmDeleteModal } from "@/components/music/ui/ConfirmDeleteModal";
+import { LyricsPanel } from "@/components/music/ui/LyricsPanel";
+import { EqualizerModal } from "@/components/music/ui/EqualizerModal";
+import { SettingsModal } from "@/components/music/ui/SettingsModal";
+import { FloatingMiniPlayer } from "@/components/music/ui/FloatingMiniPlayer";
 
-// Code-split heavy modals and overlays for optimal initial load performance
-const FullScreenPlayer = lazy(() =>
-  import("@/components/music/ui/FullScreenPlayer").then((m) => ({ default: m.FullScreenPlayer }))
-);
-const SongOptionsModal = lazy(() =>
-  import("@/components/music/ui/SongOptionsModal").then((m) => ({ default: m.SongOptionsModal }))
-);
-const SleepTimerModal = lazy(() =>
-  import("@/components/music/ui/SleepTimerModal").then((m) => ({ default: m.SleepTimerModal }))
-);
-const ShareModal = lazy(() =>
-  import("@/components/music/ui/ShareModal").then((m) => ({ default: m.ShareModal }))
-);
-const ConfirmDeleteModal = lazy(() =>
-  import("@/components/music/ui/ConfirmDeleteModal").then((m) => ({ default: m.ConfirmDeleteModal }))
-);
-const LyricsPanel = lazy(() =>
-  import("@/components/music/ui/LyricsPanel").then((m) => ({ default: m.LyricsPanel }))
-);
-const EqualizerModal = lazy(() =>
-  import("@/components/music/ui/EqualizerModal").then((m) => ({ default: m.EqualizerModal }))
-);
-const KeyboardShortcutsModal = lazy(() =>
+/**
+ * Wraps optional online-oriented lazy chunks so an offline dynamic import failure
+ * never triggers ErrorBoundary or a destructive window.location.reload().
+ */
+function safeLazy<T extends ComponentType<any>>(loader: () => Promise<{ default: T }>) {
+  return lazy(() =>
+    loader().catch((err) => {
+      console.warn("[MelodyMap] Optional chunk unavailable offline:", err);
+      return { default: (() => null) as unknown as T };
+    }),
+  );
+}
+
+const KeyboardShortcutsModal = safeLazy(() =>
   import("@/components/music/ui/KeyboardShortcutsModal").then((m) => ({ default: m.KeyboardShortcutsModal }))
 );
-const SettingsModal = lazy(() =>
-  import("@/components/music/ui/SettingsModal").then((m) => ({ default: m.SettingsModal }))
-);
-const OnboardingModal = lazy(() =>
+const OnboardingModal = safeLazy(() =>
   import("@/components/music/ui/OnboardingModal").then((m) => ({ default: m.OnboardingModal }))
 );
-const FloatingMiniPlayer = lazy(() =>
-  import("@/components/music/ui/FloatingMiniPlayer").then((m) => ({ default: m.FloatingMiniPlayer }))
-);
-const JamSessionModal = lazy(() =>
+const JamSessionModal = safeLazy(() =>
   import("@/components/music/ui/JamSessionModal").then((m) => ({ default: m.JamSessionModal }))
 );
 import { MixesPanel, type MixId } from "@/components/music/MixesPanel";
@@ -104,6 +98,7 @@ import {
   writePlayback,
   replayMix,
   topArtists,
+  recentTasteArtists,
   skippedLabels,
   sequenceBrief,
   isPodcastTrack,
@@ -164,6 +159,7 @@ import {
 } from "@/lib/native-playback";
 import { createNativeLikeGuard } from "@/lib/native-like";
 import {
+  excludeSectionDuplicates,
   filterFeedCandidates,
   hasPlayableDuration,
   isFuzzySameSong,
@@ -346,6 +342,15 @@ function MusicApp() {
   const [oldSongsList, setOldSongsList] = useState<Track[]>([]);
   const [historyQuery, setHistoryQuery] = useState("");
   const [recLoading, setRecLoading] = useState(false);
+  const [dailyMixDirty, setDailyMixDirty] = useState(false);
+  const [madeForYouDirty, setMadeForYouDirty] = useState(false);
+  const [queueDirty, setQueueDirty] = useState(false);
+  const [refreshingQueue, setRefreshingQueue] = useState(false);
+  const markTasteDirty = useCallback(() => {
+    setDailyMixDirty(true);
+    setMadeForYouDirty(true);
+    setQueueDirty(true);
+  }, []);
   const [exploreLoading, setExploreLoading] = useState(false);
   const [trendingLoading, setTrendingLoading] = useState(false);
   const [newReleasesLoading, setNewReleasesLoading] = useState(false);
@@ -364,20 +369,16 @@ function MusicApp() {
     },
   });
   const [isOffline, setIsOffline] = useState(() => typeof navigator !== "undefined" && !navigator.onLine);
+  const isOfflineRef = useRef(isOffline);
+  isOfflineRef.current = isOffline;
+  const exploreAutoAttemptedRef = useRef(false);
 
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const handleOnline = () => setIsOffline(false);
-    const handleOffline = () => setIsOffline(true);
-    window.addEventListener("online", handleOnline);
-    window.addEventListener("offline", handleOffline);
-    return () => {
-      window.removeEventListener("online", handleOnline);
-      window.removeEventListener("offline", handleOffline);
-    };
+  const isDeviceOffline = useCallback(() => {
+    return isOfflineRef.current || (typeof navigator !== "undefined" && navigator.onLine === false);
   }, []);
 
   const [message, setMessage] = useState<string | null>(null);
+  const messageTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [activeMood, setActiveMood] = useState<string | null>(null);
   const [loadingMood, setLoadingMood] = useState<string | null>(null);
   const [selectedMood, setSelectedMood] = useState<MoodItem | null>(null);
@@ -466,20 +467,59 @@ function MusicApp() {
   const [undoLabel, setUndoLabel] = useState<string | null>(null);
   const radioContinuationRef = useRef<string | undefined>(undefined);
 
+  const showToast = useCallback(
+    (
+      msg: string,
+      durationMs = 3500,
+      action?: { label: string; onAction: () => void },
+    ) => {
+      if (messageTimerRef.current) {
+        clearTimeout(messageTimerRef.current);
+        messageTimerRef.current = null;
+      }
+      if (undoRef.current) {
+        clearTimeout(undoRef.current.timeout);
+        undoRef.current = null;
+      }
+      setMessage(msg);
+      if (action) {
+        setUndoLabel(action.label);
+        undoRef.current = {
+          timeout: setTimeout(() => {
+            setUndoLabel(null);
+            setMessage(null);
+            undoRef.current = null;
+          }, durationMs),
+          restore: action.onAction,
+        };
+      } else {
+        setUndoLabel(null);
+        messageTimerRef.current = setTimeout(() => {
+          setMessage(null);
+          messageTimerRef.current = null;
+        }, durationMs);
+      }
+    },
+    [],
+  );
+
   const hasSwitchedOfflineOnStartupRef = useRef(false);
 
-  // Network online/offline event detection
+  // Consolidated network online/offline event detection
   useEffect(() => {
     if (typeof window === "undefined") return;
 
     const handleOnline = () => {
-      setMessage("Back online — live recommendations restored");
-      setTimeout(() => setMessage(null), 3500);
+      isOfflineRef.current = false;
+      setIsOffline(false);
+      exploreAutoAttemptedRef.current = false;
+      showToast("Back online — live recommendations restored", 3500);
     };
 
     const handleOffline = () => {
-      setMessage("You are offline — downloaded songs are available");
-      setTimeout(() => setMessage(null), 4000);
+      isOfflineRef.current = true;
+      setIsOffline(true);
+      showToast("You are offline — downloaded songs are available", 4000);
     };
 
     window.addEventListener("online", handleOnline);
@@ -489,7 +529,7 @@ function MusicApp() {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
     };
-  }, []);
+  }, [showToast]);
 
   // Background In-App APK update check (Option B)
   useEffect(() => {
@@ -498,8 +538,16 @@ function MusicApp() {
       if (active) setAppVersion(v);
     });
 
+    // Skip update network fetch when offline
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      return () => {
+        active = false;
+      };
+    }
+
     // Check for published release with verified APK asset after 3.5s delay
     const timer = setTimeout(() => {
+      if (isDeviceOffline()) return;
       void checkForAppUpdate({ force: false }).then((res) => {
         if (active && res.isUpdateAvailable && res.latestRelease) {
           setUpdateRelease(res.latestRelease);
@@ -512,7 +560,7 @@ function MusicApp() {
       active = false;
       clearTimeout(timer);
     };
-  }, []);
+  }, [isDeviceOffline]);
 
   const handleOpenInstallApp = useCallback(() => {
     const rel = updateRelease || getDirectApkRelease();
@@ -764,6 +812,7 @@ function savePodcastResumePosition(trackId: string, pos: number) {
           },
         });
         thompsonSamplingPolicy.recordFeedback(event, ctx);
+        markTasteDirty();
       }
 
       setMessage(`Downloaded "${track.title}" to storage & offline library`);
@@ -794,6 +843,9 @@ function savePodcastResumePosition(trackId: string, pos: number) {
       return next;
     });
     setDownloadedTracks((prev) => prev.filter((t) => t.id !== track.id));
+    if (!isPodcastTrack(track)) {
+      markTasteDirty();
+    }
     setMessage(`Removed offline copy of "${track.title}"`);
     setTimeout(() => setMessage(null), 3000);
   };
@@ -852,6 +904,41 @@ function savePodcastResumePosition(trackId: string, pos: number) {
     }
   }, []);
 
+  /** Collects tracks currently displayed in all other sections + active playback queue to enforce 0% cross-section duplicates. */
+  const getOtherSectionTracks = useCallback(
+    (ownSection: "dailyMix" | "madeForYou" | "freshVoices" | "trending" | "newReleases" | "oldSongs" | "queue"): Track[] => {
+      const cached = readHomeCache();
+      const out: Track[] = [];
+      if (ownSection !== "dailyMix") {
+        out.push(...dailyMixTracksRef.current, ...(cached.dailyMixTracks || []));
+      }
+      if (ownSection !== "madeForYou") {
+        out.push(...recsRef.current, ...(cached.recs || []));
+      }
+      if (ownSection !== "freshVoices") {
+        out.push(...freshVoicesTracksRef.current, ...(cached.freshVoicesTracks || []));
+      }
+      if (ownSection !== "trending") {
+        out.push(...trendingRef.current, ...(cached.trendingList || []));
+      }
+      if (ownSection !== "newReleases") {
+        out.push(...(mixTracksRef.current?.newrelease || []), ...(cached.mixTracks?.newrelease || []));
+      }
+      if (ownSection !== "oldSongs") {
+        out.push(...oldSongsRef.current, ...(cached.oldSongsList || []));
+      }
+      if (ownSection !== "queue") {
+        const persistedQueue = readPlayback()?.queue ?? [];
+        out.push(...queueRef.current, ...persistedQueue);
+      }
+      if (currentRef.current) {
+        out.push(currentRef.current);
+      }
+      return out;
+    },
+    [],
+  );
+
   const applyFeedFilters = useCallback(
     (pool: Track[]) => {
       const sanitizedPool = pool.map((t) => (t ? cleanTrackDisplayMetadata(t) : t));
@@ -862,10 +949,14 @@ function savePodcastResumePosition(trackId: string, pos: number) {
       const filtered = filterFeedCandidates(sanitizedPool, {
         previouslyDisplayedIds: previouslyDisplayedIdsRef.current,
         likedIds,
+        downloadedIds,
+        dislikedIds,
         recentlyPlayedIds: recentIds,
         currentTrackId: currentRef.current?.id ?? null,
         previouslyDisplayed: displayedTracksRef.current,
         liked: likes,
+        downloaded: downloadedTracks,
+        disliked: dislikes,
         recentlyPlayed: history,
         current: currentRef.current ?? null,
       });
@@ -874,7 +965,7 @@ function savePodcastResumePosition(trackId: string, pos: number) {
       }
       return filtered;
     },
-    [likedIds, likes, history, settings.languages],
+    [likedIds, likes, downloadedIds, downloadedTracks, dislikedIds, dislikes, history, settings.languages],
   );
 
   const applyExploreFilters = useCallback(
@@ -1057,7 +1148,9 @@ function savePodcastResumePosition(trackId: string, pos: number) {
   }, [settings.discovery, settings.languages, settings.primaryLanguage, history, stats, likes, downloadedTracks, downloadedIds, likedIds, dislikes, dislikedIds, activeMood, selectedMood, playlists]);
 
   const sleepTimerHaltedRef = useRef<boolean>(false);
-  const extendQueueRef = useRef<(() => Promise<Track[]>) | null>(null);
+  const extendQueueRef = useRef<
+    ((options?: { discardedTracks?: Track[]; isManualRefresh?: boolean }) => Promise<Track[]>) | null
+  >(null);
   const autoDjPageRef = useRef<number>(1);
   const isExtendingRef = useRef<boolean>(false);
   const moreRecsPageRef = useRef<number>(1);
@@ -1253,27 +1346,32 @@ function savePodcastResumePosition(trackId: string, pos: number) {
       const isOfflineNow =
         details?.isOffline === true ||
         details?.code === "OFFLINE" ||
-        (typeof navigator !== "undefined" && navigator.onLine === false);
+        isDeviceOffline();
 
       if (isOfflineNow) {
+        if (!isOfflineRef.current) {
+          isOfflineRef.current = true;
+          setIsOffline(true);
+        }
         player.pause();
         // NEVER skip to the next song when offline! Keep the current song active.
         if (downloadedTracks.length > 0) {
-          setMessage("You're offline. Tap Downloads to listen to your saved songs.");
-          setUndoLabel("Downloads");
-          undoRef.current = {
-            timeout: setTimeout(() => setUndoLabel(null), 8000),
-            restore: () => setTab("downloads"),
-          };
+          showToast(
+            "You're offline. Tap Downloads to listen to your saved songs.",
+            6000,
+            { label: "Downloads", onAction: () => setTab("downloads") },
+          );
         } else {
-          setMessage("You're offline. Check your internet connection.");
-          setUndoLabel("Retry");
-          undoRef.current = {
-            timeout: setTimeout(() => setUndoLabel(null), 8000),
-            restore: () => {
-              if (track) playSong(track, queueRef.current, getTrackSource(track.id));
+          showToast(
+            "You're offline. Check your internet connection.",
+            6000,
+            {
+              label: "Retry",
+              onAction: () => {
+                if (track) playSong(track, queueRef.current, getTrackSource(track.id));
+              },
             },
-          };
+          );
         }
         return;
       }
@@ -1333,11 +1431,10 @@ function savePodcastResumePosition(trackId: string, pos: number) {
           ? "Network error during stream. Skipping to next track..."
           : msg || "Audio playback error. Skipping to next track...";
 
-      setMessage(exactProblem);
-      setTimeout(() => setMessage(null), 3500);
+      showToast(exactProblem, 3500);
       setTimeout(() => {
         // Only advance to next track if device is confirmed online
-        if (typeof navigator === "undefined" || navigator.onLine !== false) {
+        if (!isDeviceOffline()) {
           goNext();
         }
       }, 1500);
@@ -1415,13 +1512,7 @@ function savePodcastResumePosition(trackId: string, pos: number) {
 
   const loadedTrackIdRef = useRef<string | null>(null);
 
-  /**
-   * Explicit Single-Track Playback:
-   * Sets the given track as the strictly active current song, updates the queue of
-   * individual tracks, resets seek/progress to 0, resets telemetry progress tracking,
-   * and loads & plays only that track.
-   */
-  const playSong = useCallback(
+  const commitAndPlayTrack = useCallback(
     (track: Track, surroundingQueue?: Track[], source?: string) => {
       if (!track?.id) return;
       sleepTimerHaltedRef.current = false;
@@ -1469,8 +1560,7 @@ function savePodcastResumePosition(trackId: string, pos: number) {
                 : Math.floor(track.durationSeconds))
             : parseDurationSeconds(track.duration ?? undefined);
         if (durSecs > MAX_TRACK_DURATION_SECONDS) {
-          setMessage("Track duration exceeds 10 minutes");
-          setTimeout(() => setMessage(null), 3000);
+          showToast("Track duration exceeds 10 minutes", 3000);
           return;
         }
       }
@@ -1515,16 +1605,49 @@ function savePodcastResumePosition(trackId: string, pos: number) {
       void load(track.id, track.previewUrl, 0, track.title, track.artist);
       jamRef.current?.notifyPlay(0, track);
 
-      // 4. Auto-populate upcoming queue with similar songs for continuous screen-off playback
-      if (continuousRef.current) {
+      // 4. Auto-populate upcoming queue with similar songs when online
+      if (continuousRef.current && !isDeviceOffline()) {
         setTimeout(() => {
-          if (queueRef.current.length <= 2) {
+          if (!isDeviceOffline() && queueRef.current.length <= 2) {
             void extendQueueRef.current?.();
           }
         }, 400);
       }
     },
-    [load, player],
+    [load, player, isDeviceOffline, showToast],
+  );
+
+  /**
+   * Explicit Single-Track Playback:
+   * Sets the given track as the strictly active current song, updates the queue of
+   * individual tracks, resets seek/progress to 0, resets telemetry progress tracking,
+   * and loads & plays only that track. When offline, verifies local download availability
+   * before mutating the active queue so playing downloaded songs are never interrupted.
+   */
+  const playSong = useCallback(
+    (track: Track, surroundingQueue?: Track[], source?: string) => {
+      if (!track?.id) return;
+
+      if (isDeviceOffline() && !downloadedIdsRef.current.has(track.id)) {
+        void hasDownload(track.id).then((isDownloaded) => {
+          if (isDownloaded) {
+            commitAndPlayTrack(track, surroundingQueue, source);
+          } else {
+            showToast(
+              "You're offline. This song isn't downloaded.",
+              4500,
+              downloadedTracks.length > 0
+                ? { label: "Downloads", onAction: () => setTab("downloads") }
+                : undefined,
+            );
+          }
+        });
+        return;
+      }
+
+      commitAndPlayTrack(track, surroundingQueue, source);
+    },
+    [commitAndPlayTrack, downloadedTracks.length, isDeviceOffline, showToast],
   );
 
   const startQueue = useCallback(
@@ -1544,6 +1667,10 @@ function savePodcastResumePosition(trackId: string, pos: number) {
 
   const handleStartSongRadio = useCallback(
     async (track: Track) => {
+      if (isDeviceOffline()) {
+        showToast("You're offline. Connect to internet to start Song Radio.", 3500);
+        return;
+      }
       setMessage(`Starting ${track.title} radio...`);
       try {
         const res = await getSongRadio({
@@ -1562,15 +1689,13 @@ function savePodcastResumePosition(trackId: string, pos: number) {
         );
         const newQueue = [track, ...filteredRadio];
         startQueue(newQueue, 0, "autodj-radio");
-        setMessage(`Started Radio for "${track.title}" (${newQueue.length} songs)`);
+        showToast(`Started Radio for "${track.title}" (${newQueue.length} songs)`, 3500);
       } catch (err) {
         console.error("Failed to start song radio:", err);
-        setMessage(`Could not start radio for "${track.title}"`);
-      } finally {
-        setTimeout(() => setMessage(null), 3500);
+        showToast(`Could not start radio for "${track.title}"`, 3500);
       }
     },
-    [settings.languages, startQueue],
+    [settings.languages, startQueue, isDeviceOffline, showToast],
   );
 
   const handleReorderQueue = useCallback((from: number, to: number) => {
@@ -1618,6 +1743,7 @@ function savePodcastResumePosition(trackId: string, pos: number) {
    */
   const loadNewReleases = useCallback(
     async (_refreshNonce?: number | string) => {
+      if (isDeviceOffline()) return;
       setMixLoading(true);
       try {
         const artistList = topArtists(stats, likes, 12, downloadedTracks);
@@ -1643,15 +1769,18 @@ function savePodcastResumePosition(trackId: string, pos: number) {
             return next;
           });
         }
+      } catch (err) {
+        console.warn("[loadNewReleases] error:", err);
       } finally {
         setMixLoading(false);
       }
     },
-    [runNewSongs, stats, likes, downloadedTracks, settings.languages, getSessionContext, applyExploreFilters],
+    [runNewSongs, stats, likes, downloadedTracks, settings.languages, settings.primaryLanguage, settings.languageWeights, getSessionContext, applyExploreFilters, isDeviceOffline],
   );
 
   const loadMix = useCallback(
     async (kind: "discover" | "newrelease" | "explore") => {
+      if (isDeviceOffline()) return;
       // New Release is language-strict and freshness-only: use the dedicated aggregator.
       if (kind === "newrelease") {
         await loadNewReleases();
@@ -1716,15 +1845,21 @@ function savePodcastResumePosition(trackId: string, pos: number) {
           setMixTracks((prev) => ({ ...prev, [kind]: ranked }));
           markFeedDisplayed(ranked);
         }
+      } catch (err) {
+        console.warn("[loadMix] error:", err);
       } finally {
         setMixLoading(false);
       }
     },
-    [runMix, likes, history, stats, settings, getSessionContext, applyFeedFilters, markFeedDisplayed, loadNewReleases],
+    [runMix, likes, history, stats, downloadedTracks, settings, getSessionContext, applyFeedFilters, markFeedDisplayed, loadNewReleases, isDeviceOffline],
   );
 
   const loadDailyMix = useCallback(
     async (refreshNonce?: number | string) => {
+      if (isDeviceOffline()) {
+        setDailyMixLoading(false);
+        return dailyMixTracksRef.current;
+      }
       const isExplicitRefresh = Boolean(refreshNonce);
       if (isExplicitRefresh) {
         dailyRefreshPageRef.current = (dailyRefreshPageRef.current % 5) + 1;
@@ -1733,119 +1868,127 @@ function savePodcastResumePosition(trackId: string, pos: number) {
       }
       const targetPage = isExplicitRefresh ? dailyRefreshPageRef.current : 1;
       const nonce = refreshNonce ?? Date.now();
-      const isNewUser = likes.length === 0 && history.length === 0;
-      const currentQueue = queueRef.current;
-      const currentTrack = currentRef.current;
+      const isNewUser = likes.length === 0 && history.length === 0 && downloadedTracks.length === 0;
+      const affinity = contextEngine.getAffinityWeights(stats, {
+        likes,
+        downloads: downloadedTracks,
+        dislikes,
+      });
+      const dailySessionCtx = getSessionContext();
+      const dailyTopComposers = dailySessionCtx.tasteProfile?.topComposers?.map((c) => c.name) ?? [];
+      const dailyTopSoundtracks = dailySessionCtx.tasteProfile?.topSoundtracks?.map((s) => s.name) ?? [];
+      const dailyRecentSeeds = recentTasteArtists(likes, downloadedTracks, 8);
+      const dailyArtists = [...new Set([...dailyRecentSeeds, ...topArtists(stats, likes, 12, downloadedTracks)])];
+      const dailyLikedLabels = likes.slice(0, 15).map(trackLabel);
+      const dailyDownloadedLabels = downloadedTracks.slice(0, 15).map(trackLabel);
+      const dailyDownloadedArtists = downloadedTracks.map((d) => d.artist).filter(Boolean);
+      const dailyDislikedLabels = dislikes.slice(0, 15).map(trackLabel);
       const prevDailyMix = [...dailyMixTracksRef.current];
       const prevDailyMixLabels = prevDailyMix.map(trackLabel);
       const prevDailyMixIds = prevDailyMix.map((t) => t.id).filter(Boolean);
 
-      const cached = readHomeCache();
-      const cachedExplore = [
-        ...(cached.trendingList || []),
-        ...(cached.oldSongsList || []),
-        ...(cached.mixTracks?.newrelease || []),
-        ...(cached.mixTracks?.discover || []),
-        ...(cached.mixTracks?.explore || []),
-      ];
-      const currentExplore = [
-        ...trendingRef.current,
-        ...oldSongsRef.current,
-        ...cachedExplore,
-      ];
-
-      const currentRecs = recsRef.current;
+      const otherSectionTracks = getOtherSectionTracks("dailyMix");
       const excludeLabels = [
-        ...currentQueue.map((t) => t.id),
-        ...currentQueue.map(trackLabel),
-        ...(currentTrack ? [currentTrack.id, trackLabel(currentTrack)] : []),
-        ...currentRecs.map((t) => t.id),
-        ...currentRecs.map(trackLabel),
-        ...currentExplore.map((t) => t.id),
-        ...currentExplore.map(trackLabel),
+        ...otherSectionTracks.map((t) => t.id),
+        ...otherSectionTracks.map(trackLabel),
         ...(isExplicitRefresh ? prevDailyMixLabels : []),
         ...(isExplicitRefresh ? prevDailyMixIds : []),
       ].filter(Boolean);
       const safeExcludeLabels = Array.from(new Set(excludeLabels)).slice(0, 250);
 
-      const isDuplicateWithQueueOrExplore = (t: Track) => {
+      const isDuplicateWithOtherSections = (t: Track) => {
         if (!t) return true;
-        if (currentTrack && (t.id === currentTrack.id || isFuzzySameSong(t, currentTrack))) return true;
-        if (currentQueue.some((q) => q.id === t.id || isFuzzySameSong(q, t))) return true;
-        if (currentRecs.some((r) => r.id === t.id || isFuzzySameSong(r, t))) return true;
-        if (currentExplore.some((e) => e.id === t.id || isFuzzySameSong(e, t))) return true;
-        return false;
+        return otherSectionTracks.some((o) => o.id === t.id || isFuzzySameSong(o, t));
       };
 
       setDailyMixLoading(true);
       try {
         const recentSeenIds = isExplicitRefresh
-          ? [...new Set([...getRecentlySeenIdentities(), ...prevDailyMixIds])]
-          : getRecentlySeenIdentities();
+          ? [...new Set([...getRecentlySeenIdentities(), ...prevDailyMixIds, ...otherSectionTracks.map((o) => o.id).filter(Boolean)])]
+          : [...new Set([...getRecentlySeenIdentities(), ...otherSectionTracks.map((o) => o.id).filter(Boolean)])];
         const safeRecentSeenIds = Array.from(new Set(recentSeenIds)).slice(0, 250);
+
+        const dailyMixBasePayload = {
+          isNewUser,
+          languages: settings.languages,
+          primaryLanguage: settings.primaryLanguage || (settings.languages.length > 0 ? settings.languages[0] : undefined),
+          languageWeights: settings.languageWeights,
+          languageQuotas: getRecFlag("languageQuotas"),
+          artists: dailyArtists,
+          recentSeedArtists: dailyRecentSeeds,
+          liked: dailyLikedLabels,
+          downloaded: dailyDownloadedLabels,
+          downloadedArtists: dailyDownloadedArtists,
+          disliked: dailyDislikedLabels,
+          affinityArtists: affinity.affinityArtists,
+          penalizedArtists: affinity.penalizedArtists,
+          topComposers: dailyTopComposers,
+          topSoundtracks: dailyTopSoundtracks,
+          count: 40,
+          exclude: safeExcludeLabels,
+          recentSeenIds: safeRecentSeenIds,
+        };
+
+        const appendDistinctCandidates = (target: Track[], incoming: readonly Track[]) => {
+          for (const t of incoming) {
+            if (!t || !t.id) continue;
+            if (!isOriginalSong(t) || !hasPlayableDuration(t)) continue;
+            if (isNewUser && isOldEraTrack(t)) continue;
+            if (settings.languages.length > 0 && !isLanguageConsistent(t, settings.languages)) continue;
+            if (isDuplicateWithOtherSections(t)) continue;
+            if (!target.some((existing) => existing.id === t.id || isFuzzySameSong(existing, t))) {
+              target.push(t);
+            }
+          }
+        };
 
         const res = await runDailyMix({
           data: {
-            isNewUser,
-            languages: settings.languages,
-            primaryLanguage: settings.primaryLanguage || (settings.languages.length > 0 ? settings.languages[0] : undefined),
-            languageWeights: settings.languageWeights,
-            languageQuotas: getRecFlag("languageQuotas"),
-            artists: topArtists(stats, likes, 12, downloadedTracks),
-            liked: likes.slice(0, 15).map(trackLabel),
-            count: 40,
+            ...dailyMixBasePayload,
             page: targetPage,
             refreshNonce: nonce,
-            exclude: safeExcludeLabels,
-            recentSeenIds: safeRecentSeenIds,
           },
         });
         if (res.tracks) {
-          const pureMusic = (res.tracks as Track[]).filter(
-            (t) =>
-              isOriginalSong(t) &&
-              hasPlayableDuration(t) &&
-              (isNewUser ? !isOldEraTrack(t) : true) &&
-              (settings.languages.length === 0 || isLanguageConsistent(t, settings.languages)) &&
-              !isDuplicateWithQueueOrExplore(t),
-          );
-          // Freshness: fetch MORE candidates instead of re-serving displayed songs.
+          const pureMusic: Track[] = [];
+          appendDistinctCandidates(pureMusic, res.tracks as Track[]);
+
           let fresh = applyFeedFilters(pureMusic);
           if (fresh.length < 15) {
             const altPage = (targetPage % 5) + 1;
             const res2 = await runDailyMix({
               data: {
-                isNewUser,
-                languages: settings.languages,
-                primaryLanguage: settings.primaryLanguage || (settings.languages.length > 0 ? settings.languages[0] : undefined),
-                languageWeights: settings.languageWeights,
-            languageQuotas: getRecFlag("languageQuotas"),
-                artists: topArtists(stats, likes, 12, downloadedTracks),
-                liked: likes.slice(0, 15).map(trackLabel),
-                count: 40,
+                ...dailyMixBasePayload,
                 page: altPage,
                 refreshNonce: `${nonce}-alt`,
-                exclude: safeExcludeLabels,
-                recentSeenIds: safeRecentSeenIds,
               },
             });
             if (res2.tracks) {
-              for (const t of res2.tracks as Track[]) {
-                if (!isOriginalSong(t) || !hasPlayableDuration(t)) continue;
-                if (isNewUser && isOldEraTrack(t)) continue;
-                if (settings.languages.length > 0 && !isLanguageConsistent(t, settings.languages)) continue;
-                if (isDuplicateWithQueueOrExplore(t)) continue;
-                if (!pureMusic.some((existing) => isFuzzySameSong(existing, t))) {
-                  pureMusic.push(t);
-                }
-              }
+              appendDistinctCandidates(pureMusic, res2.tracks as Track[]);
               fresh = applyFeedFilters(pureMusic);
             }
           }
-          const candidateMix = fresh.length >= 10 ? fresh : pureMusic;
-          const nonDupCandidates = candidateMix.filter((t) => !isDuplicateWithQueueOrExplore(t));
-          // If strictly avoiding explore leaves too few songs, fall back to pureMusic to never leave Daily Mix empty!
-          const viablePool = nonDupCandidates.length >= 8 ? nonDupCandidates : pureMusic.length >= 5 ? pureMusic : (res.tracks as Track[]);
+
+          // Alternative recommendation backfill if cross-section deduplication left too few tracks
+          if (fresh.length < 10) {
+            try {
+              const altMoods = ["Melody", "Hits", "Chill", "Romantic"];
+              const moodPick = await runMoodPicks({
+                data: {
+                  mood: altMoods[(targetPage - 1) % altMoods.length] || "Melody",
+                  languages: settings.languages,
+                  language: settings.primaryLanguage || (settings.languages.length > 0 ? settings.languages[0] : undefined),
+                },
+              });
+              if (moodPick.tracks) {
+                appendDistinctCandidates(pureMusic, moodPick.tracks as Track[]);
+                fresh = applyFeedFilters(pureMusic);
+              }
+            } catch {}
+          }
+
+          const candidateMix = fresh.length >= 8 ? fresh : excludeSectionDuplicates(pureMusic, otherSectionTracks);
+          const viablePool = candidateMix.length > 0 ? candidateMix : pureMusic;
 
           let finalMixPool: Track[];
           if (isExplicitRefresh && prevDailyMix.length > 0) {
@@ -1871,16 +2014,19 @@ function savePodcastResumePosition(trackId: string, pos: number) {
             minArtistSpacing: 2,
             minAlbumSpacing: 3,
           });
-          const cleanMix = dedupeTracks(diversified);
+          const cleanMix = excludeSectionDuplicates(dedupeTracks(diversified), otherSectionTracks);
           if (cleanMix.length > 0) {
             tagTrackSource(cleanMix, "daily-mix");
             setDailyMixTracks(cleanMix);
             markFeedDisplayed(cleanMix);
             writeHomeCache({ dailyMixTracks: cleanMix });
             recordSeenTrackIdentities(cleanMix);
+            if (isExplicitRefresh) {
+              setDailyMixDirty(false);
+            }
             return cleanMix;
           }
-          return (res.tracks as Track[]) || dailyMixTracksRef.current;
+          return dailyMixTracksRef.current;
         }
         return dailyMixTracksRef.current;
       } catch (err) {
@@ -1890,12 +2036,15 @@ function savePodcastResumePosition(trackId: string, pos: number) {
         setDailyMixLoading(false);
       }
     },
-    [runDailyMix, settings.languages, settings.primaryLanguage, settings.languageWeights, stats, likes, downloadedTracks, history, getSessionContext, applyFeedFilters, markFeedDisplayed],
+    [runDailyMix, runMoodPicks, settings.languages, settings.primaryLanguage, settings.languageWeights, stats, likes, downloadedTracks, dislikes, history, getSessionContext, getOtherSectionTracks, applyFeedFilters, markFeedDisplayed, isDeviceOffline],
   );
 
   const loadFreshVoices = useCallback(
     async (refreshNonce?: number | string) => {
-      if (typeof navigator !== "undefined" && navigator.onLine === false) return [];
+      if (isDeviceOffline()) {
+        setFreshVoicesLoading(false);
+        return [];
+      }
       setFreshVoicesLoading(true);
       try {
         const homeSessionContext = getSessionContext();
@@ -1918,31 +2067,67 @@ function savePodcastResumePosition(trackId: string, pos: number) {
           if (h.artist) familiarArtists.add(h.artist);
         });
 
+        const prevFresh = [...freshVoicesTracksRef.current];
+        const otherSectionTracks = getOtherSectionTracks("freshVoices");
         const excludeList = Array.from(familiarArtists).slice(0, 30);
-        const res = await runFreshVoices({
-          data: {
-            languages: settings.languages,
-            excludeArtists: excludeList,
-            count: 20,
-            refreshNonce,
-          },
-        });
 
-        if (res.tracks && res.tracks.length > 0) {
-          const cleanFresh = (res.tracks as Track[]).filter(
+        const filterVoicesPool = (raw: Track[]) => {
+          const clean = raw.filter(
             (t) =>
               isOriginalSong(t) &&
               hasPlayableDuration(t) &&
               (settings.languages.length === 0 || isLanguageConsistent(t, settings.languages)),
           );
-          const filtered = filterFreshVoicesTracks(cleanFresh, familiarArtists);
-          const tagged = filtered.map((t) => ({
+          const unfamiliar = filterFreshVoicesTracks(clean, familiarArtists);
+          const sessionFresh = applyFeedFilters(unfamiliar);
+          const pool = sessionFresh.length >= 4 ? sessionFresh : unfamiliar;
+          return excludeSectionDuplicates(pool, [
+            ...otherSectionTracks,
+            ...(refreshNonce ? prevFresh : []),
+          ]);
+        };
+
+        const res = await runFreshVoices({
+          data: {
+            languages: settings.languages,
+            excludeArtists: excludeList,
+            count: 25,
+            refreshNonce,
+          },
+        });
+
+        let dedupedFresh = res.tracks ? filterVoicesPool(res.tracks as Track[]) : [];
+        if (dedupedFresh.length < 6) {
+          try {
+            const altRes = await runFreshVoices({
+              data: {
+                languages: settings.languages,
+                excludeArtists: excludeList,
+                count: 25,
+                refreshNonce: `${refreshNonce ?? Date.now()}-alt`,
+              },
+            });
+            if (altRes.tracks) {
+              const altPool = filterVoicesPool(altRes.tracks as Track[]);
+              for (const t of altPool) {
+                if (!dedupedFresh.some((existing) => existing.id === t.id || isFuzzySameSong(existing, t))) {
+                  dedupedFresh.push(t);
+                }
+              }
+            }
+          } catch {}
+        }
+
+        if (dedupedFresh.length > 0) {
+          const tagged = dedupeTracks(dedupedFresh).map((t) => ({
             ...t,
             recommendationReason: "Discover a new singer",
           }));
           tagTrackSource(tagged, "discover");
           setFreshVoicesTracks(tagged);
+          markFeedDisplayed(tagged);
           writeHomeCache({ freshVoicesTracks: tagged });
+          recordSeenTrackIdentities(tagged);
           return tagged;
         }
         return [];
@@ -1961,6 +2146,16 @@ function savePodcastResumePosition(trackId: string, pos: number) {
       refreshNonce?: number | string,
       sectionToRefresh: "all" | "trending" | "newReleases" | "oldSongs" = "all",
     ) => {
+      if (isDeviceOffline()) {
+        setExploreLoading(false);
+        setTrendingLoading(false);
+        setNewReleasesLoading(false);
+        setOldSongsLoading(false);
+        if (refreshNonce) {
+          showToast("You're offline. Connect to internet to refresh Explore.", 3500);
+        }
+        return;
+      }
       const isExplicitRefresh = Boolean(refreshNonce);
       const nonce = refreshNonce ?? `${Date.now()}-${safeUUID()}`;
       const clientHour = new Date().getHours();
@@ -2011,23 +2206,45 @@ function savePodcastResumePosition(trackId: string, pos: number) {
       const prevNew = [...(mixTracksRef.current?.newrelease || [])];
       const prevOld = [...oldSongsRef.current];
 
-      const cached = readHomeCache();
-      const persistedQueue = readPlayback()?.queue ?? [];
-      const currentQueue = [...queueRef.current, ...persistedQueue];
-      const currentTrack = currentRef.current;
-      const currentDailyMix = [
-        ...dailyMixTracksRef.current,
-        ...(cached.dailyMixTracks || []),
-      ];
+      // Tracks committed during this refresh pass across Explore sibling rails
+      const exploreBatchCommitted: Track[] = [];
+      const homeCrossSectionIds = [
+        ...dailyMixTracksRef.current.map((t) => t.id),
+        ...recsRef.current.map((t) => t.id),
+        ...freshVoicesTracksRef.current.map((t) => t.id),
+      ].filter(Boolean);
+      const exploreSafeRecentIds = Array.from(new Set([...safeRecentSeenIds, ...homeCrossSectionIds])).slice(0, 250);
 
-      const isDuplicateWithQueueOrDailyMix = (t: Track) => {
-        if (!t) return true;
-        if (currentTrack && (t.id === currentTrack.id || isFuzzySameSong(t, currentTrack))) return true;
-        if (currentQueue.some((q) => q.id === t.id || isFuzzySameSong(q, t))) return true;
-        if (history.some((h) => h.id === t.id || isFuzzySameSong(h, t))) return true;
-        if (dislikedIdsRef.current.has(t.id) || dislikes.some((d) => d.id === t.id || isFuzzySameSong(d, t))) return true;
-        if (currentDailyMix.some((d) => d.id === t.id || isFuzzySameSong(d, t))) return true;
-        return false;
+      const isExploreTrackEligible = (
+        t: Track,
+        ownRail: "trending" | "newReleases" | "oldSongs",
+        prevOwn: readonly Track[],
+      ) => {
+        if (!t || !t.id) return false;
+        if (!isOriginalSong(t)) return false;
+        if (history.some((h) => h.id === t.id || isFuzzySameSong(h, t))) return false;
+        if (dislikedIdsRef.current.has(t.id) || dislikes.some((d) => d.id === t.id || isFuzzySameSong(d, t))) return false;
+        if (isExplicitRefresh && prevOwn.some((p) => p.id === t.id || isFuzzySameSong(p, t))) return false;
+        if (exploreBatchCommitted.some((b) => b.id === t.id || isFuzzySameSong(b, t))) return false;
+        const otherTracks = getOtherSectionTracks(ownRail);
+        if (otherTracks.some((o) => o.id === t.id || isFuzzySameSong(o, t))) return false;
+        return true;
+      };
+
+      const appendUniqueExplore = (
+        target: Track[],
+        incoming: readonly Track[],
+        ownRail: "trending" | "newReleases" | "oldSongs",
+        prevOwn: readonly Track[],
+        predicate?: (t: Track) => boolean,
+      ) => {
+        for (const t of incoming) {
+          if (predicate && !predicate(t)) continue;
+          if (!isExploreTrackEligible(t, ownRail, prevOwn)) continue;
+          if (!target.some((f) => f.id === t.id || isFuzzySameSong(f, t))) {
+            target.push(t);
+          }
+        }
       };
 
       const tasks: Promise<unknown>[] = [];
@@ -2040,61 +2257,47 @@ function savePodcastResumePosition(trackId: string, pos: number) {
                 languages: settings.languages,
                 primaryLanguage: settings.primaryLanguage || (settings.languages.length > 0 ? settings.languages[0] : undefined),
                 languageWeights: settings.languageWeights,
-            languageQuotas: getRecFlag("languageQuotas"),
+                languageQuotas: getRecFlag("languageQuotas"),
                 count: 50,
                 refreshNonce: nonce,
                 clientHour,
                 page: trendingTargetPage,
-                recentSeenIds: safeRecentSeenIds,
+                recentSeenIds: exploreSafeRecentIds,
               },
             });
             if (currentTrendingReq !== exploreTrendingReqIdRef.current) return;
+            const fresh: Track[] = [];
             if (res.tracks && res.tracks.length > 0) {
-              const pool = (res.tracks as Track[]).filter(
-                (t) => isOriginalSong(t) && !isDuplicateWithQueueOrDailyMix(t),
-              );
-              let fresh = pool;
-              if (isExplicitRefresh && prevTrending.length > 0) {
-                fresh = pool.filter((t) => !prevTrending.some((p) => p.id === t.id || isFuzzySameSong(p, t)));
-                // If the target page returned too few fresh non-duplicate tracks (< 10), try another supported query
-                if (fresh.length < 10) {
-                  const altPage = (trendingTargetPage % 5) + 1;
-                  const altRes = await runTrending({
-                    data: {
-                      languages: settings.languages,
-                      primaryLanguage: settings.primaryLanguage || (settings.languages.length > 0 ? settings.languages[0] : undefined),
-                      languageWeights: settings.languageWeights,
-            languageQuotas: getRecFlag("languageQuotas"),
-                      count: 50,
-                      refreshNonce: `${nonce}-alt`,
-                      clientHour,
-                      page: altPage,
-                      recentSeenIds: Array.from(new Set([...safeRecentSeenIds, ...prevTrending.map((p) => p.id)])).slice(0, 250),
-                    },
-                  });
-                  if (currentTrendingReq === exploreTrendingReqIdRef.current && altRes.tracks && altRes.tracks.length > 0) {
-                    const altPool = (altRes.tracks as Track[]).filter(
-                      (t) => isOriginalSong(t) && !isDuplicateWithQueueOrDailyMix(t),
-                    );
-                    for (const t of altPool) {
-                      if (
-                        !prevTrending.some((p) => p.id === t.id || isFuzzySameSong(p, t)) &&
-                        !fresh.some((f) => f.id === t.id || isFuzzySameSong(f, t))
-                      ) {
-                        fresh.push(t);
-                      }
-                    }
-                  }
-                }
+              appendUniqueExplore(fresh, res.tracks as Track[], "trending", prevTrending);
+            }
+            if (fresh.length < 10) {
+              const altPage = (trendingTargetPage % 5) + 1;
+              const altRes = await runTrending({
+                data: {
+                  languages: settings.languages,
+                  primaryLanguage: settings.primaryLanguage || (settings.languages.length > 0 ? settings.languages[0] : undefined),
+                  languageWeights: settings.languageWeights,
+                  languageQuotas: getRecFlag("languageQuotas"),
+                  count: 50,
+                  refreshNonce: `${nonce}-alt`,
+                  clientHour,
+                  page: altPage,
+                  recentSeenIds: Array.from(new Set([...exploreSafeRecentIds, ...prevTrending.map((p) => p.id)])).slice(0, 250),
+                },
+              });
+              if (currentTrendingReq === exploreTrendingReqIdRef.current && altRes.tracks && altRes.tracks.length > 0) {
+                appendUniqueExplore(fresh, altRes.tracks as Track[], "trending", prevTrending);
               }
-              // Preserve official chart ordering directly without applying Thompson Sampling
-              if (fresh.length > 0) {
-                tagTrackSource(fresh, "trending");
-                setTrendingList(fresh);
-                markFeedDisplayed(fresh);
-                writeHomeCache({ trendingList: fresh });
-                recordSeenTrackIdentities(fresh);
-              }
+            }
+            const settled = fresh.filter((t) => isExploreTrackEligible(t, "trending", prevTrending));
+            // Preserve official chart ordering directly without applying Thompson Sampling
+            if (settled.length > 0) {
+              exploreBatchCommitted.push(...settled);
+              tagTrackSource(settled, "trending");
+              setTrendingList(settled);
+              markFeedDisplayed(settled);
+              writeHomeCache({ trendingList: settled });
+              recordSeenTrackIdentities(settled);
             }
           } finally {
             if (currentTrendingReq === exploreTrendingReqIdRef.current) {
@@ -2114,67 +2317,54 @@ function savePodcastResumePosition(trackId: string, pos: number) {
                 languages: settings.languages,
                 primaryLanguage: settings.primaryLanguage || (settings.languages.length > 0 ? settings.languages[0] : undefined),
                 languageWeights: settings.languageWeights,
-            languageQuotas: getRecFlag("languageQuotas"),
+                languageQuotas: getRecFlag("languageQuotas"),
                 count: 40,
                 refreshNonce: nonce,
                 page: newReleasesTargetPage,
-                recentSeenIds: safeRecentSeenIds,
+                recentSeenIds: exploreSafeRecentIds,
               },
             });
             if (currentNewReleasesReq !== exploreNewReleasesReqIdRef.current) return;
+            const fresh: Track[] = [];
             if (res.tracks && res.tracks.length > 0) {
-              const pool = (res.tracks as Track[]).filter(
-                (t) => !isOldEraTrack(t) && !isDuplicateWithQueueOrDailyMix(t),
-              );
-              let fresh = pool;
-              if (isExplicitRefresh && prevNew.length > 0) {
-                fresh = pool.filter((t) => !prevNew.some((p) => p.id === t.id || isFuzzySameSong(p, t)));
-                if (fresh.length < 10) {
-                  const altPage = (newReleasesTargetPage % 5) + 1;
-                  const altRes = await runNewSongs({
-                    data: {
-                      artists: artistList,
-                      languages: settings.languages,
-                      primaryLanguage: settings.primaryLanguage || (settings.languages.length > 0 ? settings.languages[0] : undefined),
-                      languageWeights: settings.languageWeights,
-            languageQuotas: getRecFlag("languageQuotas"),
-                      count: 40,
-                      refreshNonce: `${nonce}-alt`,
-                      page: altPage,
-                      recentSeenIds: Array.from(new Set([...safeRecentSeenIds, ...prevNew.map((p) => p.id)])).slice(0, 250),
-                    },
-                  });
-                  if (currentNewReleasesReq === exploreNewReleasesReqIdRef.current && altRes.tracks && altRes.tracks.length > 0) {
-                    const altPool = (altRes.tracks as Track[]).filter(
-                      (t) => !isOldEraTrack(t) && !isDuplicateWithQueueOrDailyMix(t),
-                    );
-                    for (const t of altPool) {
-                      if (
-                        !prevNew.some((p) => p.id === t.id || isFuzzySameSong(p, t)) &&
-                        !fresh.some((f) => f.id === t.id || isFuzzySameSong(f, t))
-                      ) {
-                        fresh.push(t);
-                      }
-                    }
-                  }
-                }
+              appendUniqueExplore(fresh, res.tracks as Track[], "newReleases", prevNew, (t) => !isOldEraTrack(t));
+            }
+            if (fresh.length < 10) {
+              const altPage = (newReleasesTargetPage % 5) + 1;
+              const altRes = await runNewSongs({
+                data: {
+                  artists: artistList,
+                  languages: settings.languages,
+                  primaryLanguage: settings.primaryLanguage || (settings.languages.length > 0 ? settings.languages[0] : undefined),
+                  languageWeights: settings.languageWeights,
+                  languageQuotas: getRecFlag("languageQuotas"),
+                  count: 40,
+                  refreshNonce: `${nonce}-alt`,
+                  page: altPage,
+                  recentSeenIds: Array.from(new Set([...exploreSafeRecentIds, ...prevNew.map((p) => p.id)])).slice(0, 250),
+                },
+              });
+              if (currentNewReleasesReq === exploreNewReleasesReqIdRef.current && altRes.tracks && altRes.tracks.length > 0) {
+                appendUniqueExplore(fresh, altRes.tracks as Track[], "newReleases", prevNew, (t) => !isOldEraTrack(t));
               }
-              if (fresh.length > 0) {
-                const diversified = diversifyTrackList(fresh, {
-                  maxPerArtist: 3,
-                  maxPerAlbum: 1,
-                  minArtistSpacing: 2,
-                  minAlbumSpacing: 3,
-                });
-                tagTrackSource(diversified, "new-releases");
-                setMixTracks((prev) => {
-                  const next = { ...prev, newrelease: diversified };
-                  writeHomeCache({ mixTracks: next });
-                  return next;
-                });
-                markFeedDisplayed(diversified);
-                recordSeenTrackIdentities(diversified);
-              }
+            }
+            const settled = fresh.filter((t) => isExploreTrackEligible(t, "newReleases", prevNew));
+            if (settled.length > 0) {
+              const diversified = diversifyTrackList(settled, {
+                maxPerArtist: 3,
+                maxPerAlbum: 1,
+                minArtistSpacing: 2,
+                minAlbumSpacing: 3,
+              });
+              exploreBatchCommitted.push(...diversified);
+              tagTrackSource(diversified, "new-releases");
+              setMixTracks((prev) => {
+                const next = { ...prev, newrelease: diversified };
+                writeHomeCache({ mixTracks: next });
+                return next;
+              });
+              markFeedDisplayed(diversified);
+              recordSeenTrackIdentities(diversified);
             }
           } finally {
             if (currentNewReleasesReq === exploreNewReleasesReqIdRef.current) {
@@ -2192,69 +2382,60 @@ function savePodcastResumePosition(trackId: string, pos: number) {
                 languages: settings.languages,
                 primaryLanguage: settings.primaryLanguage || (settings.languages.length > 0 ? settings.languages[0] : undefined),
                 languageWeights: settings.languageWeights,
-            languageQuotas: getRecFlag("languageQuotas"),
+                languageQuotas: getRecFlag("languageQuotas"),
                 count: 40,
                 refreshNonce: nonce,
                 artists: topArtists(stats, likes, 12, downloadedTracks),
                 downloadedArtists: downloadedTracks.map((d) => d.artist).filter(Boolean),
                 page: oldSongsTargetPage,
-                recentSeenIds: safeRecentSeenIds,
+                recentSeenIds: exploreSafeRecentIds,
               },
             });
             if (currentOldSongsReq !== exploreOldSongsReqIdRef.current) return;
+            const fresh: Track[] = [];
             if (res.tracks && res.tracks.length > 0) {
-              const pool = (res.tracks as Track[]).filter(
-                (t) => isOldEraTrack(t) && !isDuplicateWithQueueOrDailyMix(t),
-              );
-              const candidates = pool.length > 0 ? pool : (res.tracks as Track[]).filter((t) => !isDuplicateWithQueueOrDailyMix(t));
-              let fresh = candidates;
-              if (isExplicitRefresh && prevOld.length > 0) {
-                fresh = candidates.filter((t) => !prevOld.some((p) => p.id === t.id || isFuzzySameSong(p, t)));
-                if (fresh.length < 10) {
-                  const altPage = (oldSongsTargetPage % 5) + 1;
-                  const altRes = await runOldSongs({
-                    data: {
-                      languages: settings.languages,
-                      primaryLanguage: settings.primaryLanguage || (settings.languages.length > 0 ? settings.languages[0] : undefined),
-                      languageWeights: settings.languageWeights,
-            languageQuotas: getRecFlag("languageQuotas"),
-                      count: 40,
-                      refreshNonce: `${nonce}-alt`,
-                      artists: topArtists(stats, likes, 12, downloadedTracks),
-                      downloadedArtists: downloadedTracks.map((d) => d.artist).filter(Boolean),
-                      page: altPage,
-                      recentSeenIds: Array.from(new Set([...safeRecentSeenIds, ...prevOld.map((p) => p.id)])).slice(0, 250),
-                    },
-                  });
-                  if (currentOldSongsReq === exploreOldSongsReqIdRef.current && altRes.tracks && altRes.tracks.length > 0) {
-                    const altPool = (altRes.tracks as Track[]).filter(
-                      (t) => isOldEraTrack(t) && !isDuplicateWithQueueOrDailyMix(t),
-                    );
-                    const altCandidates = altPool.length > 0 ? altPool : (altRes.tracks as Track[]).filter((t) => !isDuplicateWithQueueOrDailyMix(t));
-                    for (const t of altCandidates) {
-                      if (
-                        !prevOld.some((p) => p.id === t.id || isFuzzySameSong(p, t)) &&
-                        !fresh.some((f) => f.id === t.id || isFuzzySameSong(f, t))
-                      ) {
-                        fresh.push(t);
-                      }
-                    }
-                  }
+              appendUniqueExplore(fresh, res.tracks as Track[], "oldSongs", prevOld, isOldEraTrack);
+              if (fresh.length === 0) {
+                appendUniqueExplore(fresh, res.tracks as Track[], "oldSongs", prevOld);
+              }
+            }
+            if (fresh.length < 10) {
+              const altPage = (oldSongsTargetPage % 5) + 1;
+              const altRes = await runOldSongs({
+                data: {
+                  languages: settings.languages,
+                  primaryLanguage: settings.primaryLanguage || (settings.languages.length > 0 ? settings.languages[0] : undefined),
+                  languageWeights: settings.languageWeights,
+                  languageQuotas: getRecFlag("languageQuotas"),
+                  count: 40,
+                  refreshNonce: `${nonce}-alt`,
+                  artists: topArtists(stats, likes, 12, downloadedTracks),
+                  downloadedArtists: downloadedTracks.map((d) => d.artist).filter(Boolean),
+                  page: altPage,
+                  recentSeenIds: Array.from(new Set([...exploreSafeRecentIds, ...prevOld.map((p) => p.id)])).slice(0, 250),
+                },
+              });
+              if (currentOldSongsReq === exploreOldSongsReqIdRef.current && altRes.tracks && altRes.tracks.length > 0) {
+                appendUniqueExplore(fresh, altRes.tracks as Track[], "oldSongs", prevOld, isOldEraTrack);
+                if (fresh.length < 6) {
+                  appendUniqueExplore(fresh, altRes.tracks as Track[], "oldSongs", prevOld);
                 }
               }
-              if (fresh.length > 0) {
-                const diversified = diversifyTrackList(fresh, {
-                  maxPerArtist: 3,
-                  maxPerAlbum: 1,
-                  minArtistSpacing: 2,
-                  minAlbumSpacing: 3,
-                });
-                tagTrackSource(diversified, "old-songs");
-                setOldSongsList(diversified);
-                markFeedDisplayed(diversified);
-                writeHomeCache({ oldSongsList: diversified });
-                recordSeenTrackIdentities(diversified);
-              }
+            }
+            const settled = fresh.filter((t) => isExploreTrackEligible(t, "oldSongs", prevOld));
+            if (settled.length > 0) {
+              const diversified = diversifyTrackList(settled, {
+                maxPerArtist: 3,
+                maxPerAlbum: 1,
+                minArtistSpacing: 2,
+                minAlbumSpacing: 3,
+              });
+              exploreBatchCommitted.push(...diversified);
+              tagTrackSource(diversified, "old-songs");
+              setOldSongsList(diversified);
+              markFeedDisplayed(diversified);
+              writeHomeCache({ oldSongsList: diversified });
+              recordSeenTrackIdentities(diversified);
             }
           } finally {
             if (currentOldSongsReq === exploreOldSongsReqIdRef.current) {
@@ -2274,7 +2455,7 @@ function savePodcastResumePosition(trackId: string, pos: number) {
         }
       }
     },
-    [runTrending, runNewSongs, runOldSongs, settings.languages, settings.primaryLanguage, settings.languageWeights, stats, likes, downloadedTracks, history, dislikes, markFeedDisplayed],
+    [runTrending, runNewSongs, runOldSongs, settings.languages, settings.primaryLanguage, settings.languageWeights, stats, likes, downloadedTracks, history, dislikes, getOtherSectionTracks, markFeedDisplayed, isDeviceOffline],
   );
 
   const loadHomeFeeds = useCallback(
@@ -2293,13 +2474,16 @@ function savePodcastResumePosition(trackId: string, pos: number) {
       setExploreExhausted(false);
       setRecLoading(true);
 
-      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      if (isDeviceOffline()) {
         try {
           const mix = await buildOfflineMix({
             history,
             ctx: getSessionContext(),
           });
           setOfflineMix(mix);
+          if (refreshNonce) {
+            showToast("You're offline. Showing cached & downloaded songs.", 3500);
+          }
         } finally {
           setRecLoading(false);
         }
@@ -2318,21 +2502,68 @@ function savePodcastResumePosition(trackId: string, pos: number) {
         downloads: downloadedTracks,
         dislikes,
       });
-      const isNewUser = likes.length === 0 && history.length === 0;
+      const isNewUser = likes.length === 0 && history.length === 0 && downloadedTracks.length === 0;
       const recentSeenIdentities = getRecentlySeenIdentities();
       const prevRecIds = prevRecs.map((t) => t.id).filter(Boolean);
       const prevRecLabels = prevRecs.map(trackLabel);
       const combinedExcludeIds = isExplicitRefresh
         ? [...new Set([...recentSeenIdentities, ...prevRecIds])]
         : recentSeenIdentities;
-      const safeCombinedExcludeIds = Array.from(new Set(combinedExcludeIds)).slice(0, 250);
-      const safePrevRecLabels = (isExplicitRefresh ? prevRecLabels : []).slice(0, 100);
+      const otherForServer = getOtherSectionTracks("madeForYou");
+      const safeCombinedExcludeIds = Array.from(
+        new Set([...combinedExcludeIds, ...otherForServer.map((t) => t.id).filter(Boolean)]),
+      ).slice(0, 250);
+      const safePrevRecLabels = Array.from(
+        new Set([...(isExplicitRefresh ? prevRecLabels : []), ...otherForServer.map(trackLabel)]),
+      ).slice(0, 150);
       const homeSessionContext = getSessionContext();
       const topComposerNames = homeSessionContext.tasteProfile?.topComposers?.map((c) => c.name) ?? [];
       const topSoundtrackNames = homeSessionContext.tasteProfile?.topSoundtracks?.map((s) => s.name) ?? [];
+      const recentSeeds = recentTasteArtists(likes, downloadedTracks, 8);
+      const downloadedLabels = downloadedTracks.slice(0, 15).map(trackLabel);
+      const recommendPayload = {
+        isNewUser,
+        liked: likes.slice(0, 15).map(trackLabel),
+        downloaded: downloadedLabels,
+        recent: history.slice(0, 15).map(trackLabel),
+        disliked: dislikes.slice(0, 15).map(trackLabel),
+        sequence: sequenceBrief(history, stats),
+        skipped: skippedLabels(stats),
+        count: 45,
+        page: targetPage,
+        ...(mood ? { mood } : {}),
+        languages: settings.languages,
+        primaryLanguage: settings.primaryLanguage || (settings.languages.length > 0 ? settings.languages[0] : undefined),
+        languageWeights: settings.languageWeights,
+        languageQuotas: getRecFlag("languageQuotas"),
+        brief: settingsToBrief(settings),
+        artists: topArtists(stats, likes, 12, downloadedTracks),
+        recentSeedArtists: recentSeeds,
+        downloadedArtists: downloadedTracks.map((d) => d.artist).filter(Boolean),
+        refreshNonce: nonce,
+        discovery: settings.discovery ?? 50,
+        affinityArtists: affinity.affinityArtists,
+        penalizedArtists: affinity.penalizedArtists,
+        clientHour,
+        exclude: safePrevRecLabels.length > 0 ? safePrevRecLabels : undefined,
+        recentSeenIds: safeCombinedExcludeIds,
+        topComposers: topComposerNames,
+        topSoundtracks: topSoundtrackNames,
+      };
+
+      const fetchRecommendedBatch = async (): Promise<Track[]> => {
+        try {
+          const res = await runRecommend({ data: recommendPayload });
+          return (res.tracks as Track[]) || [];
+        } catch (err) {
+          console.warn("[loadHomeFeeds] runRecommend error:", err);
+          return [];
+        }
+      };
 
       try {
         let dailyTracks: Track[] = [];
+        let freshVoicesResult: Track[] = [];
         let recTracks: Track[] = [];
 
         if (sectionToRefresh === "all") {
@@ -2346,121 +2577,111 @@ function savePodcastResumePosition(trackId: string, pos: number) {
             })(),
             (async () => {
               try {
-                await loadFreshVoices(nonce);
+                freshVoicesResult = await loadFreshVoices(nonce);
               } catch (err) {
                 console.warn("[loadHomeFeeds] loadFreshVoices error:", err);
               }
             })(),
             (async () => {
-              try {
-                const res = await runRecommend({
-                  data: {
-                    isNewUser,
-                    liked: likes.slice(0, 15).map(trackLabel),
-                    recent: history.slice(0, 15).map(trackLabel),
-                    disliked: dislikes.slice(0, 15).map(trackLabel),
-                    sequence: sequenceBrief(history, stats),
-                    skipped: skippedLabels(stats),
-                    count: 45,
-                    page: targetPage,
-                    ...(mood ? { mood } : {}),
-                    languages: settings.languages,
-                    primaryLanguage: settings.primaryLanguage || (settings.languages.length > 0 ? settings.languages[0] : undefined),
-                    languageWeights: settings.languageWeights,
-            languageQuotas: getRecFlag("languageQuotas"),
-                    brief: settingsToBrief(settings),
-                    artists: topArtists(stats, likes, 12, downloadedTracks),
-                    downloadedArtists: downloadedTracks.map((d) => d.artist).filter(Boolean),
-                    refreshNonce: nonce,
-                    discovery: settings.discovery ?? 50,
-                    affinityArtists: affinity.affinityArtists,
-                    penalizedArtists: affinity.penalizedArtists,
-                    clientHour,
-                    exclude: safePrevRecLabels.length > 0 ? safePrevRecLabels : undefined,
-                    recentSeenIds: safeCombinedExcludeIds,
-                    topComposers: topComposerNames,
-                    topSoundtracks: topSoundtrackNames,
-                  },
-                });
-                if (res.tracks) {
-                  recTracks = res.tracks as Track[];
-                }
-              } catch (err) {
-                console.warn("[loadHomeFeeds] runRecommend error:", err);
-              }
+              recTracks = await fetchRecommendedBatch();
             })(),
           ]);
         } else {
           // sectionToRefresh === "madeForYou"
-          try {
-            const res = await runRecommend({
-              data: {
-                isNewUser,
-                liked: likes.slice(0, 15).map(trackLabel),
-                recent: history.slice(0, 15).map(trackLabel),
-                disliked: dislikes.slice(0, 15).map(trackLabel),
-                sequence: sequenceBrief(history, stats),
-                skipped: skippedLabels(stats),
-                count: 45,
-                page: targetPage,
-                ...(mood ? { mood } : {}),
-                languages: settings.languages,
-                primaryLanguage: settings.primaryLanguage || (settings.languages.length > 0 ? settings.languages[0] : undefined),
-                languageWeights: settings.languageWeights,
-            languageQuotas: getRecFlag("languageQuotas"),
-                brief: settingsToBrief(settings),
-                artists: topArtists(stats, likes, 12, downloadedTracks),
-                downloadedArtists: downloadedTracks.map((d) => d.artist).filter(Boolean),
-                refreshNonce: nonce,
-                discovery: settings.discovery ?? 50,
-                affinityArtists: affinity.affinityArtists,
-                penalizedArtists: affinity.penalizedArtists,
-                clientHour,
-                exclude: safePrevRecLabels.length > 0 ? safePrevRecLabels : undefined,
-                recentSeenIds: safeCombinedExcludeIds,
-                topComposers: topComposerNames,
-                topSoundtracks: topSoundtrackNames,
-              },
-            });
-            if (res.tracks) {
-              recTracks = res.tracks as Track[];
-            }
-          } catch (err) {
-            console.warn("[loadHomeFeeds] runRecommend error:", err);
-          }
+          recTracks = await fetchRecommendedBatch();
         }
 
-        const pureMusic: Track[] = [];
-        for (const t of recTracks) {
-          if (!isOriginalSong(t) || !hasPlayableDuration(t)) continue;
-          if (isNewUser && isOldEraTrack(t)) continue;
-          if (settings.languages.length > 0 && !isLanguageConsistent(t, settings.languages)) continue;
-          if (!pureMusic.some((existing) => isFuzzySameSong(existing, t))) {
-            pureMusic.push(t);
-          }
-        }
-        const fresh = applyFeedFilters(pureMusic);
-        const candidatePool = fresh.length >= 10 ? fresh : pureMusic;
+        // CRITICAL: ZERO DUPLICATES across Daily Mix, Fresh Voices, Explore, Queue, or Currently Playing!
+        const allOtherSectionTracks = [
+          ...(dailyTracks.length > 0 ? dailyTracks : dailyMixTracksRef.current),
+          ...(freshVoicesResult.length > 0 ? freshVoicesResult : freshVoicesTracksRef.current),
+          ...getOtherSectionTracks("madeForYou"),
+        ];
 
-        // CRITICAL: ZERO DUPLICATES WITH DAILY MIX!
-        // Made For You strictly excludes any song in the active Daily Mix
-        const activeDailyMix = dailyTracks.length > 0 ? dailyTracks : dailyMixTracksRef.current;
-        const isDailyMixSong = (t: Track) => {
+        const isDuplicateWithOtherSections = (t: Track) => {
           if (!t || !t.id) return true;
-          return activeDailyMix.some((d) => d.id === t.id || isFuzzySameSong(d, t));
+          return allOtherSectionTracks.some((o) => o.id === t.id || isFuzzySameSong(o, t));
         };
 
-        const nonDailyCandidates = candidatePool.filter((t) => !isDailyMixSong(t));
+        const appendDistinctMadeForYou = (target: Track[], incoming: readonly Track[], relaxOldForNew = false) => {
+          for (const t of incoming) {
+            if (!t || !t.id) continue;
+            if (!isOriginalSong(t) || !hasPlayableDuration(t)) continue;
+            if (!relaxOldForNew && isNewUser && isOldEraTrack(t)) continue;
+            if (settings.languages.length > 0 && !isLanguageConsistent(t, settings.languages)) continue;
+            if (isDuplicateWithOtherSections(t)) continue;
+            if (!target.some((existing) => existing.id === t.id || isFuzzySameSong(existing, t))) {
+              target.push(t);
+            }
+          }
+        };
 
-        // If deduplication against Daily Mix left fewer than 15 candidates, fetch supplemental candidates
-        if (nonDailyCandidates.length < 15) {
+        const pureMusic: Track[] = [];
+        appendDistinctMadeForYou(pureMusic, recTracks);
+
+        const fresh = applyFeedFilters(pureMusic);
+        const nonOtherCandidates = fresh.length >= 10 ? [...fresh] : [...pureMusic];
+
+        // On explicit refresh or when cross-section deduplication trimmed too many tracks, fetch alternative recommendations
+        if (nonOtherCandidates.length < 15 || (isExplicitRefresh && prevRecs.length > 0)) {
+          const freshFromPrevCount = nonOtherCandidates.filter(
+            (t) => !prevRecs.some((pr) => pr.id === t.id || isFuzzySameSong(pr, t)),
+          ).length;
+          if (nonOtherCandidates.length < 15 || freshFromPrevCount < 12) {
+            const altPage = (targetPage % 5) + 1;
+            try {
+              const altRes = await runRecommend({
+                data: {
+                  ...recommendPayload,
+                  count: 35,
+                  page: altPage,
+                  refreshNonce: `${nonce}-alt`,
+                },
+              });
+              if (altRes.tracks) {
+                const filteredAlt = applyFeedFilters(altRes.tracks as Track[]);
+                appendDistinctMadeForYou(nonOtherCandidates, filteredAlt.length > 0 ? filteredAlt : (altRes.tracks as Track[]));
+              }
+            } catch {}
+          }
+        }
+
+        // Secondary alternative recommendation source: Song Radio from recent liked/downloaded seeds
+        if (nonOtherCandidates.length < 12 && !isNewUser) {
+          const seed = downloadedTracks[0] || likes[0] || history[0];
+          if (seed?.id) {
+            try {
+              const radioRes = await getSongRadio({
+                data: {
+                  videoId: seed.id,
+                  title: seed.title,
+                  artist: seed.artist,
+                  album: seed.album,
+                  languages: settings.languages,
+                  primaryLanguage: settings.primaryLanguage || (settings.languages.length > 0 ? settings.languages[0] : undefined),
+                  languageWeights: settings.languageWeights,
+                  languageQuotas: getRecFlag("languageQuotas"),
+                  limit: 25,
+                  page: targetPage,
+                },
+              });
+              if (radioRes.tracks) {
+                const filteredRadio = applyFeedFilters(radioRes.tracks as Track[]);
+                appendDistinctMadeForYou(nonOtherCandidates, filteredRadio.length > 0 ? filteredRadio : (radioRes.tracks as Track[]));
+              }
+            } catch {}
+          }
+        }
+
+        // Tertiary alternative fallback: New Releases (new user) or Mood Picks (returning user)
+        if (nonOtherCandidates.length < 12) {
           if (isNewUser) {
             const fallbackRes = await runNewSongs({
               data: {
                 languages: settings.languages,
                 primaryLanguage: settings.primaryLanguage || (settings.languages.length > 0 ? settings.languages[0] : undefined),
                 languageWeights: settings.languageWeights,
-            languageQuotas: getRecFlag("languageQuotas"),
+                languageQuotas: getRecFlag("languageQuotas"),
                 count: 35,
                 page: targetPage,
                 refreshNonce: nonce,
@@ -2468,13 +2689,8 @@ function savePodcastResumePosition(trackId: string, pos: number) {
               },
             });
             if (fallbackRes.tracks) {
-              for (const t of fallbackRes.tracks as Track[]) {
-                if (!isOriginalSong(t) || !hasPlayableDuration(t)) continue;
-                if (!isOldEraTrack(t) && !isDailyMixSong(t) && !nonDailyCandidates.some((existing) => isFuzzySameSong(existing, t))) {
-                  if (settings.languages.length > 0 && !isLanguageConsistent(t, settings.languages)) continue;
-                  nonDailyCandidates.push(t);
-                }
-              }
+              const filteredFallback = applyFeedFilters(fallbackRes.tracks as Track[]);
+              appendDistinctMadeForYou(nonOtherCandidates, filteredFallback.length > 0 ? filteredFallback : (fallbackRes.tracks as Track[]));
             }
           } else {
             const fallbackRes = await runMoodPicks({
@@ -2485,142 +2701,49 @@ function savePodcastResumePosition(trackId: string, pos: number) {
               },
             });
             if (fallbackRes.tracks) {
-              for (const t of fallbackRes.tracks as Track[]) {
-                if (!isOriginalSong(t) || !hasPlayableDuration(t)) continue;
-                if (settings.languages.length > 0 && !isLanguageConsistent(t, settings.languages)) continue;
-                if (!isDailyMixSong(t) && !nonDailyCandidates.some((existing) => isFuzzySameSong(existing, t))) {
-                  nonDailyCandidates.push(t);
-                }
-              }
-            }
-          }
-        }
-
-        // On explicit refresh, if available fresh tracks not in previous recs is small (< 12), query altPage
-        if (isExplicitRefresh && prevRecs.length > 0) {
-          const freshFromPrevCount = nonDailyCandidates.filter(
-            (t) => !prevRecs.some((pr) => pr.id === t.id || isFuzzySameSong(pr, t)),
-          ).length;
-          if (freshFromPrevCount < 12) {
-            const altPage = (targetPage % 5) + 1;
-            const altRes = await runRecommend({
-              data: {
-                isNewUser,
-                liked: likes.slice(0, 15).map(trackLabel),
-                recent: history.slice(0, 15).map(trackLabel),
-                disliked: dislikes.slice(0, 15).map(trackLabel),
-                count: 35,
-                page: altPage,
-                languages: settings.languages,
-                primaryLanguage: settings.primaryLanguage || (settings.languages.length > 0 ? settings.languages[0] : undefined),
-                languageWeights: settings.languageWeights,
-            languageQuotas: getRecFlag("languageQuotas"),
-                artists: topArtists(stats, likes, 12, downloadedTracks),
-                refreshNonce: `${nonce}-alt`,
-                discovery: settings.discovery ?? 50,
-                clientHour,
-                exclude: safePrevRecLabels,
-                recentSeenIds: safeCombinedExcludeIds,
-                topComposers: topComposerNames,
-                topSoundtracks: topSoundtrackNames,
-              },
-            });
-            if (altRes.tracks) {
-              for (const t of altRes.tracks as Track[]) {
-                if (!isOriginalSong(t) || !hasPlayableDuration(t)) continue;
-                if (isNewUser && isOldEraTrack(t)) continue;
-                if (settings.languages.length > 0 && !isLanguageConsistent(t, settings.languages)) continue;
-                if (!isDailyMixSong(t) && !nonDailyCandidates.some((existing) => isFuzzySameSong(existing, t))) {
-                  nonDailyCandidates.push(t);
-                }
-              }
+              const filteredFallback = applyFeedFilters(fallbackRes.tracks as Track[]);
+              appendDistinctMadeForYou(nonOtherCandidates, filteredFallback.length > 0 ? filteredFallback : (fallbackRes.tracks as Track[]));
             }
           }
         }
 
         // Candidates to rank:
-        const currentQueue = queueRef.current;
-        const currentTrack = currentRef.current;
-        const isQueued = (t: Track) => {
-          if (currentTrack && (t.id === currentTrack.id || isFuzzySameSong(t, currentTrack))) return true;
-          if (currentQueue.some((q) => q.id === t.id || isFuzzySameSong(q, t))) return true;
-          return false;
-        };
-
-        let cleanFinalRecs: Track[];
-
+        const nonOtherDistinct = excludeSectionDuplicates(nonOtherCandidates, allOtherSectionTracks);
+        let poolToRank: Track[];
         if (isExplicitRefresh && prevRecs.length > 0) {
-          const freshFromPrev = nonDailyCandidates.filter(
-            (t) => !isQueued(t) && !prevRecs.some((pr) => pr.id === t.id || isFuzzySameSong(pr, t)),
+          const freshFromPrev = nonOtherDistinct.filter(
+            (t) => !prevRecs.some((pr) => pr.id === t.id || isFuzzySameSong(pr, t)),
           );
-          const backfill = nonDailyCandidates.filter(
-            (t) => !isQueued(t) && !freshFromPrev.some((f) => f.id === t.id || isFuzzySameSong(f, t)),
+          const backfill = nonOtherDistinct.filter(
+            (t) => !freshFromPrev.some((f) => f.id === t.id || isFuzzySameSong(f, t)),
           );
-
-          const finalRecsPool = freshFromPrev.length >= 8
+          poolToRank = freshFromPrev.length >= 8
             ? freshFromPrev
             : dedupeTracks([...freshFromPrev, ...backfill]);
-
-          const poolToRank = finalRecsPool.length >= 5
-            ? finalRecsPool
-            : nonDailyCandidates.filter((t) => !isQueued(t)).length >= 5
-              ? nonDailyCandidates.filter((t) => !isQueued(t))
-              : nonDailyCandidates;
-
-          const familiarArtists = [
-            ...affinity.affinityArtists,
-            ...downloadedTracks.map((d) => d.artist),
-            ...likes.map((l) => l.artist),
-          ].filter(Boolean);
-          const ranked = thompsonSamplingPolicy.rankCandidates(
-            dedupeTracks(poolToRank),
-            getSessionContext(),
-          );
-          const distributed = applyDiscoveryDistribution(ranked, familiarArtists, settings.discovery ?? 50);
-          cleanFinalRecs = dedupeTracks(diversifyTrackList(distributed, {
-            maxPerArtist: 2,
-            maxPerAlbum: 1,
-            minArtistSpacing: 2,
-            minAlbumSpacing: 3,
-          }));
         } else {
-          const nonQueueCandidates = nonDailyCandidates.filter((t) => !isQueued(t));
-          const poolToRank = nonQueueCandidates.length >= 8 ? nonQueueCandidates : nonDailyCandidates;
-          const familiarArtists = [
-            ...affinity.affinityArtists,
-            ...downloadedTracks.map((d) => d.artist),
-            ...likes.map((l) => l.artist),
-          ].filter(Boolean);
-          const ranked = thompsonSamplingPolicy.rankCandidates(
-            dedupeTracks(poolToRank),
-            getSessionContext(),
-          );
-          const distributed = applyDiscoveryDistribution(ranked, familiarArtists, settings.discovery ?? 50);
-          cleanFinalRecs = dedupeTracks(diversifyTrackList(distributed, {
-            maxPerArtist: 2,
-            maxPerAlbum: 1,
-            minArtistSpacing: 2,
-            minAlbumSpacing: 3,
-          }));
+          poolToRank = nonOtherDistinct;
         }
 
-        // Cross-check Home recommendations against current Trending list and deprioritize overlapping tracks
-        const currentTrending = trendingRef.current;
-        const nonTrendingRecs = cleanFinalRecs.filter(
-          (t) => !currentTrending.some((tr) => tr.id === t.id || isFuzzySameSong(tr, t)),
+        const familiarArtists = [
+          ...recentSeeds,
+          ...affinity.affinityArtists,
+          ...downloadedTracks.map((d) => d.artist),
+          ...likes.map((l) => l.artist),
+        ].filter(Boolean);
+        const ranked = thompsonSamplingPolicy.rankCandidates(
+          dedupeTracks(poolToRank),
+          getSessionContext(),
         );
-        const overlappingRecs = cleanFinalRecs.filter(
-          (t) => currentTrending.some((tr) => tr.id === t.id || isFuzzySameSong(tr, t)),
-        );
+        const distributed = applyDiscoveryDistribution(ranked, familiarArtists, settings.discovery ?? 50);
+        const cleanFinalRecs = dedupeTracks(diversifyTrackList(distributed, {
+          maxPerArtist: 2,
+          maxPerAlbum: 1,
+          minArtistSpacing: 2,
+          minAlbumSpacing: 3,
+        }));
 
-        // Prioritize distinct personalized discovery; allow limited overlap only if available pool is too small (< 10)
-        const finalRecs = nonTrendingRecs.length >= 10
-          ? nonTrendingRecs
-          : [...nonTrendingRecs, ...overlappingRecs];
-
-        // GUARANTEE: Filter one more time to enforce 0% overlap with Daily Mix
-        const settledRecs = dedupeTracks(finalRecs.length > 0 ? finalRecs : cleanFinalRecs)
-          .filter((t) => !isDailyMixSong(t));
+        // GUARANTEE: Filter strictly to enforce 0% overlap with Daily Mix, Fresh Voices, Explore & Queue
+        const settledRecs = excludeSectionDuplicates(cleanFinalRecs, allOtherSectionTracks);
 
         if (settledRecs.length > 0) {
           tagTrackSource(settledRecs, "made-for-you");
@@ -2633,6 +2756,9 @@ function savePodcastResumePosition(trackId: string, pos: number) {
           markFeedDisplayed(recsWithReasons);
           writeHomeCache({ recs: recsWithReasons });
           recordSeenTrackIdentities(recsWithReasons);
+          if (isExplicitRefresh) {
+            setMadeForYouDirty(false);
+          }
         }
       } catch (err) {
         console.warn("[loadHomeFeeds] failed to load fresh recommendations:", err);
@@ -2649,7 +2775,7 @@ function savePodcastResumePosition(trackId: string, pos: number) {
         setRecLoading(false);
       }
     },
-    [runRecommend, runMoodPicks, runNewSongs, loadDailyMix, loadFreshVoices, likes, downloadedTracks, history, dislikes, stats, settings, getSessionContext, applyFeedFilters, markFeedDisplayed],
+    [runRecommend, runMoodPicks, runNewSongs, loadDailyMix, loadFreshVoices, likes, downloadedTracks, history, dislikes, stats, settings, getSessionContext, getOtherSectionTracks, applyFeedFilters, markFeedDisplayed, isDeviceOffline],
   );
 
   const loadRecommendations = useCallback(
@@ -2673,6 +2799,17 @@ function savePodcastResumePosition(trackId: string, pos: number) {
 
   const handleSurpriseMe = useCallback(async () => {
     if (surpriseLoading) return;
+    if (isDeviceOffline()) {
+      if (downloadedTracks.length > 0) {
+        const pickedIdx = Math.floor(Math.random() * downloadedTracks.length);
+        const picked = downloadedTracks[pickedIdx]!;
+        startQueue(downloadedTracks, pickedIdx, "downloads");
+        showToast(`🎲 Playing offline download: "${picked.title}"`, 3500);
+      } else {
+        showToast("You're offline. Connect to internet for Serendipity.", 3500);
+      }
+      return;
+    }
     setSurpriseLoading(true);
     try {
       const allPlayedArtists = new Set<string>();
@@ -2732,6 +2869,10 @@ function savePodcastResumePosition(trackId: string, pos: number) {
   const handleLaunchDj = useCallback(
     async (prompt: string) => {
       if (!prompt.trim() || djLoading) return;
+      if (isDeviceOffline()) {
+        showToast("You're offline. Connect to internet to use Melody DJ.", 3500);
+        return;
+      }
       setDjLoading(true);
       setMessage(`🎧 Melody DJ spinning: "${prompt}"...`);
       try {
@@ -2809,12 +2950,12 @@ function savePodcastResumePosition(trackId: string, pos: number) {
       setQuickFilters(next);
 
       const filter = findQuickFilter(id);
-      if (filter?.kind === "mood" && next.includes(id)) {
+      if (filter?.kind === "mood" && next.includes(id) && !isDeviceOffline()) {
         void loadRecommendations(filter.label);
       }
 
-      if (next.length === 0) {
-        setQuickFilterTracks([]);
+      if (next.length === 0 || isDeviceOffline()) {
+        if (next.length === 0) setQuickFilterTracks([]);
         setQuickFilterLoading(false);
         return;
       }
@@ -2852,6 +2993,13 @@ function savePodcastResumePosition(trackId: string, pos: number) {
       setSelectedMood(item);
       setMoodError(null);
       setActiveMood(item.key);
+      if (isDeviceOffline()) {
+        setMoodTracks([]);
+        setMoodLoading(false);
+        setLoadingMood(null);
+        setMoodError("You're offline. Connect to internet to load mood mixes.");
+        return;
+      }
       setLoadingMood(item.key);
       setMoodLoading(true);
 
@@ -3001,6 +3149,10 @@ function savePodcastResumePosition(trackId: string, pos: number) {
     async (mood?: string) => {
       // Synchronous mutex guard against overlapping concurrent triggers
       if (isLoadingMoreRecsRef.current || loadingMoreRecs) return;
+      if (isDeviceOffline()) {
+        showToast("You're offline. Connect to internet to load more songs.", 3500);
+        return;
+      }
       isLoadingMoreRecsRef.current = true;
       setLoadingMoreRecs(true);
       try {
@@ -3173,10 +3325,8 @@ function savePodcastResumePosition(trackId: string, pos: number) {
             !isQueuedOrPlayedTrack(t) &&
             !currentRecs.some((existing) => existing.id === t.id || isFuzzySameSong(existing, t)),
         );
-        const nonOverlappingDaily = cleanPool.filter(
-          (t) => !dailyMixTracksRef.current.some((d) => d.id === t.id || isFuzzySameSong(d, t)),
-        );
-        const candidatesToRank = nonOverlappingDaily.length >= 6 ? nonOverlappingDaily : cleanPool;
+        const nonOverlappingOther = excludeSectionDuplicates(cleanPool, getOtherSectionTracks("madeForYou"));
+        const candidatesToRank = nonOverlappingOther;
 
         // 4. Thompson Sampling Ranking, Discovery Distribution & Diversified Batch Append
         if (candidatesToRank.length > 0) {
@@ -3237,6 +3387,10 @@ function savePodcastResumePosition(trackId: string, pos: number) {
 
   const loadMoreExploreSongs = useCallback(async () => {
     if (loadingMoreExplore || exploreExhaustedTrending || isFetchingMoreTrendingRef.current) return;
+    if (isDeviceOffline()) {
+      showToast("You're offline. Connect to internet to load more songs.", 3500);
+      return;
+    }
     isFetchingMoreTrendingRef.current = true;
     setLoadingMoreExplore(true);
     try {
@@ -3485,155 +3639,203 @@ function savePodcastResumePosition(trackId: string, pos: number) {
     markFeedDisplayed,
   ]);
 
-  const extendQueue = useCallback(async (): Promise<Track[]> => {
-    // Synchronous mutex guard against overlapping concurrent extensions
-    if (isExtendingRef.current) return [];
-    isExtendingRef.current = true;
-    setExtending(true);
-    try {
-      const currentTrack = currentRef.current;
-      const currentQueue = queueRef.current;
-      const startingTrackId = currentTrack?.id;
-      let candidateTracks: Track[] = [];
+  const extendQueue = useCallback(
+    async (options?: { discardedTracks?: Track[]; isManualRefresh?: boolean }): Promise<Track[]> => {
+      // Synchronous mutex guard against overlapping concurrent extensions
+      if (isExtendingRef.current || isDeviceOffline()) return [];
+      isExtendingRef.current = true;
+      setExtending(true);
+      try {
+        const currentTrack = currentRef.current;
+        const currentQueue = queueRef.current;
+        const startingTrackId = currentTrack?.id;
+        const discardedTracks = options?.discardedTracks ?? [];
+        const isManualRefresh = Boolean(options?.isManualRefresh);
+        let candidateTracks: Track[] = [];
 
-      // AutoDJ 1–3 recent seed tracks from current track and recent queue/history
-      const seedTracks: Track[] = [];
-      if (currentTrack?.id) seedTracks.push(currentTrack);
-      for (const t of [...currentQueue].reverse()) {
-        if (t.id && !seedTracks.some((s) => s.id === t.id)) {
-          seedTracks.push(t);
-        }
-        if (seedTracks.length >= 3) break;
-      }
-
-      const curPage = autoDjPageRef.current;
-      const affinity = contextEngine.getAffinityWeights(stats);
-      const sessionPenalizedSet = new Set(
-        contextEngine.getSessionPenalizedArtists().map((a) => a.toLowerCase().trim()),
-      );
-      const penalizedArtistSet = new Set([
-        ...affinity.penalizedArtists.map((a) => a.toLowerCase().trim()),
-        ...sessionPenalizedSet,
-      ]);
-
-      const isCandidateAcceptable = (t: TrackLike, existing: TrackLike[] = []) => {
-        if (!t?.id) return false;
-        if (trackExistsIn(currentQueue, t)) return false;
-        if (trackExistsIn(existing, t)) return false;
-        if (trackExistsIn(history, t)) return false;
-        // Queue intake is original songs only: no remixes, covers, jukeboxes or
-        // playlist-style uploads such as "Prabhas Romantic Mood" / "Romantic 90's".
-        if (!isOriginalSong(t)) return false;
-        if (dislikedIdsRef.current.has(t.id)) return false;
-        // Strict exclusion of session-displayed songs and on-screen feeds
-        if (previouslyDisplayedIdsRef.current.has(t.id)) return false;
-        if (displayedTracksRef.current.some((d) => sameSong(d, t as Track))) return false;
-        if (recsRef.current.some((r) => r.id === t.id || sameSong(r, t as Track))) return false;
-        if (trendingRef.current.some((tr) => tr.id === t.id || sameSong(tr, t as Track))) return false;
-        if (oldSongsRef.current.some((os) => os.id === t.id || sameSong(os, t as Track))) return false;
-        if (dailyMixTracksRef.current.some((dm) => dm.id === t.id || sameSong(dm, t as Track))) return false;
-        if (Object.values(mixTracksRef.current).flat().some((m) => m.id === t.id || sameSong(m, t as Track))) return false;
-        const art = (t.artist || "").toLowerCase().trim();
-        if (penalizedArtistSet.has(art)) return false;
-        if (settings.languages && settings.languages.length > 0) {
-          if (!isLanguageConsistent(t as Track, settings.languages)) return false;
-        }
-        return true;
-      };
-
-      let queueSource = "autodj-radio";
-      const singlePassRanking = getRecFlag("singlePassRanking");
-
-      // 1. Try Song Radio across recent seeds with deep pagination (delving into discographies)
-      for (const seed of seedTracks) {
-        if (!seed.id) continue;
-        for (const pageOffset of [curPage, curPage + 1]) {
-          try {
-            const radioRes = await getSongRadio({
-              data: {
-                videoId: seed.id,
-                title: seed.title,
-                artist: seed.artist,
-                album: seed.album,
-                languages: settings.languages,
-                  primaryLanguage: settings.primaryLanguage || (settings.languages.length > 0 ? settings.languages[0] : undefined),
-                  languageWeights: settings.languageWeights,
-            languageQuotas: getRecFlag("languageQuotas"),
-                limit: 15,
-                page: pageOffset,
-                continuation: radioContinuationRef.current,
-              },
-            });
-            if (radioRes.continuation) {
-              radioContinuationRef.current = radioRes.continuation;
-            }
-            if (radioRes.tracks && radioRes.tracks.length > 0) {
-              const fresh = applyFeedFilters(radioRes.tracks as Track[]);
-              if (!singlePassRanking && fresh.length > 0) {
-                recordLanguageFeatureStd(computeBatchLanguageStd(fresh, getSessionContext(), thompsonSamplingPolicy));
-              }
-              const candidatesForPage = singlePassRanking
-                ? fresh.filter((t) => isCandidateAcceptable(t as TrackLike, candidateTracks))
-                : thompsonSamplingPolicy
-                    .rankCandidates(fresh, getSessionContext())
-                    .filter((t) => isCandidateAcceptable(t as TrackLike, candidateTracks));
-              candidateTracks.push(...candidatesForPage);
-              if (candidateTracks.length >= 12) break;
-            }
-          } catch {
-            // fall through to next seed or AI recommendation
+        // AutoDJ 1–3 recent seed tracks from current track and recent queue/history
+        const seedTracks: Track[] = [];
+        if (currentTrack?.id) seedTracks.push(currentTrack);
+        for (const t of [...currentQueue].reverse()) {
+          if (t.id && !seedTracks.some((s) => s.id === t.id)) {
+            seedTracks.push(t);
           }
+          if (seedTracks.length >= 3) break;
         }
-        if (candidateTracks.length >= 12) break;
-      }
 
-      if (singlePassRanking && candidateTracks.length > 0) {
-        recordLanguageFeatureStd(computeBatchLanguageStd(candidateTracks, getSessionContext(), thompsonSamplingPolicy));
-        candidateTracks = thompsonSamplingPolicy.rankCandidates(candidateTracks, getSessionContext());
-      }
-
-      // Guard against stale asynchronous resolution if user navigated away during fetch
-      if (currentRef.current?.id !== startingTrackId) {
-        return [];
-      }
-
-      // 2. Fallback to recommendation engine with circadian, affinity, mood anchor, and discovery context
-      if (candidateTracks.length === 0) {
-        queueSource = "autodj-recommend";
-        const nonce = `${Date.now()}-${safeUUID()}`;
-        const clientHour = new Date().getHours();
-        const res = await runRecommend({
-          data: {
-            liked: likes.slice(0, 20).map(trackLabel),
-            recent: history.slice(0, 20).map(trackLabel),
-            disliked: dislikes.slice(0, 20).map(trackLabel),
-            sequence: sequenceBrief(history, stats),
-            skipped: skippedLabels(stats),
-            count: 16,
-            languages: settings.languages,
-                  primaryLanguage: settings.primaryLanguage || (settings.languages.length > 0 ? settings.languages[0] : undefined),
-                  languageWeights: settings.languageWeights,
-            languageQuotas: getRecFlag("languageQuotas"),
-            brief: settingsToBrief(settings),
-            artists: topArtists(stats, likes, 12, downloadedTracks),
-            downloadedArtists: downloadedTracks.map((d) => d.artist).filter(Boolean),
-            refreshNonce: nonce,
-            discovery: settings.discovery ?? 50,
-            affinityArtists: affinity.affinityArtists,
-            penalizedArtists: affinity.penalizedArtists,
-            clientHour,
-            mood: activeMood || selectedMood?.key || undefined,
-          },
+        const curPage = autoDjPageRef.current;
+        const affinity = contextEngine.getAffinityWeights(stats, {
+          likes,
+          downloads: downloadedTracks,
+          dislikes,
         });
-        if (res.tracks && res.tracks.length > 0) {
-          const fresh = applyFeedFilters(res.tracks as Track[]);
-          if (fresh.length > 0) {
-            recordLanguageFeatureStd(computeBatchLanguageStd(fresh, getSessionContext(), thompsonSamplingPolicy));
+        const sessionPenalizedSet = new Set(
+          contextEngine.getSessionPenalizedArtists().map((a) => a.toLowerCase().trim()),
+        );
+        const penalizedArtistSet = new Set([
+          ...affinity.penalizedArtists.map((a) => a.toLowerCase().trim()),
+          ...sessionPenalizedSet,
+        ]);
+
+        const otherSectionTracks = getOtherSectionTracks("queue");
+        const excludedQueueContext = [...otherSectionTracks, ...discardedTracks];
+
+        const isCandidateAcceptable = (t: TrackLike, existing: TrackLike[] = []) => {
+          if (!t?.id) return false;
+          if (trackExistsIn(currentQueue, t)) return false;
+          if (trackExistsIn(existing, t)) return false;
+          if (trackExistsIn(history, t)) return false;
+          if (trackExistsIn(discardedTracks, t)) return false;
+          // Queue intake is original songs only: no remixes, covers, jukeboxes or
+          // playlist-style uploads such as "Prabhas Romantic Mood" / "Romantic 90's".
+          if (!isOriginalSong(t)) return false;
+          if (dislikedIdsRef.current.has(t.id)) return false;
+          // Strict exclusion of session-displayed songs and all on-screen Home/Explore feeds
+          if (previouslyDisplayedIdsRef.current.has(t.id)) return false;
+          if (displayedTracksRef.current.some((d) => sameSong(d, t as Track))) return false;
+          if (excludedQueueContext.some((o) => o.id === t.id || isFuzzySameSong(o, t))) return false;
+          const art = (t.artist || "").toLowerCase().trim();
+          if (penalizedArtistSet.has(art)) return false;
+          if (settings.languages && settings.languages.length > 0) {
+            if (!isLanguageConsistent(t as Track, settings.languages)) return false;
           }
-          const ranked = thompsonSamplingPolicy.rankCandidates(fresh, getSessionContext());
-          candidateTracks = ranked.filter((t) => isCandidateAcceptable(t as TrackLike));
+          return true;
+        };
+
+        let queueSource = "autodj-radio";
+        const singlePassRanking = getRecFlag("singlePassRanking");
+
+        const recentSeeds = recentTasteArtists(likes, downloadedTracks, 8);
+        const queueIsNewUser = likes.length === 0 && history.length === 0 && downloadedTracks.length === 0;
+        const homeSessionContext = getSessionContext();
+        const topComposerNames = homeSessionContext.tasteProfile?.topComposers?.map((c) => c.name) ?? [];
+        const topSoundtrackNames = homeSessionContext.tasteProfile?.topSoundtracks?.map((s) => s.name) ?? [];
+        const excludeLabelsForQueue = Array.from(
+          new Set([
+            ...discardedTracks.map(trackLabel),
+            ...otherSectionTracks.map(trackLabel),
+            ...currentQueue.map(trackLabel),
+          ].filter(Boolean)),
+        ).slice(0, 150);
+        const excludeIdsForQueue = Array.from(
+          new Set([
+            ...discardedTracks.map((t) => t.id),
+            ...otherSectionTracks.map((t) => t.id),
+            ...currentQueue.map((t) => t.id),
+          ].filter(Boolean)),
+        ).slice(0, 200);
+
+        const fetchTasteQueueRecs = async () => {
+          queueSource = "autodj-recommend";
+          const nonce = `${Date.now()}-${safeUUID()}`;
+          const clientHour = new Date().getHours();
+          const res = await runRecommend({
+            data: {
+              isNewUser: queueIsNewUser,
+              liked: likes.slice(0, 20).map(trackLabel),
+              downloaded: downloadedTracks.slice(0, 15).map(trackLabel),
+              recent: history.slice(0, 20).map(trackLabel),
+              disliked: dislikes.slice(0, 20).map(trackLabel),
+              sequence: sequenceBrief(history, stats),
+              skipped: skippedLabels(stats),
+              count: 24,
+              page: (curPage % 5) + 1,
+              languages: settings.languages,
+              primaryLanguage: settings.primaryLanguage || (settings.languages.length > 0 ? settings.languages[0] : undefined),
+              languageWeights: settings.languageWeights,
+              languageQuotas: getRecFlag("languageQuotas"),
+              brief: settingsToBrief(settings),
+              artists: topArtists(stats, likes, 12, downloadedTracks),
+              recentSeedArtists: recentSeeds,
+              downloadedArtists: downloadedTracks.map((d) => d.artist).filter(Boolean),
+              refreshNonce: nonce,
+              discovery: settings.discovery ?? 50,
+              affinityArtists: affinity.affinityArtists,
+              penalizedArtists: affinity.penalizedArtists,
+              clientHour,
+              mood: activeMood || selectedMood?.key || undefined,
+              exclude: excludeLabelsForQueue.length > 0 ? excludeLabelsForQueue : undefined,
+              recentSeenIds: excludeIdsForQueue.length > 0 ? excludeIdsForQueue : undefined,
+              topComposers: topComposerNames,
+              topSoundtracks: topSoundtrackNames,
+            },
+          });
+          if (res.tracks && res.tracks.length > 0) {
+            const fresh = applyFeedFilters(res.tracks as Track[]);
+            if (fresh.length > 0) {
+              recordLanguageFeatureStd(computeBatchLanguageStd(fresh, getSessionContext(), thompsonSamplingPolicy));
+            }
+            const ranked = thompsonSamplingPolicy.rankCandidates(fresh, getSessionContext());
+            candidateTracks.push(...ranked.filter((t) => isCandidateAcceptable(t as TrackLike, candidateTracks)));
+          }
+        };
+
+        // If the user explicitly clicked Refresh Queue, fetch fresh taste-updated recommendations first!
+        if (isManualRefresh) {
+          try {
+            await fetchTasteQueueRecs();
+          } catch {}
         }
-      }
+
+        // 1. Try Song Radio across recent seeds with deep pagination (delving into discographies)
+        if (candidateTracks.length < 10) {
+          for (const seed of seedTracks) {
+            if (!seed.id) continue;
+            for (const pageOffset of [curPage, curPage + 1]) {
+              try {
+                const radioRes = await getSongRadio({
+                  data: {
+                    videoId: seed.id,
+                    title: seed.title,
+                    artist: seed.artist,
+                    album: seed.album,
+                    languages: settings.languages,
+                    primaryLanguage: settings.primaryLanguage || (settings.languages.length > 0 ? settings.languages[0] : undefined),
+                    languageWeights: settings.languageWeights,
+                    languageQuotas: getRecFlag("languageQuotas"),
+                    limit: 15,
+                    page: pageOffset,
+                    continuation: isManualRefresh ? undefined : radioContinuationRef.current,
+                  },
+                });
+                if (radioRes.continuation) {
+                  radioContinuationRef.current = radioRes.continuation;
+                }
+                if (radioRes.tracks && radioRes.tracks.length > 0) {
+                  const fresh = applyFeedFilters(radioRes.tracks as Track[]);
+                  if (!singlePassRanking && fresh.length > 0) {
+                    recordLanguageFeatureStd(computeBatchLanguageStd(fresh, getSessionContext(), thompsonSamplingPolicy));
+                  }
+                  const candidatesForPage = singlePassRanking
+                    ? fresh.filter((t) => isCandidateAcceptable(t as TrackLike, candidateTracks))
+                    : thompsonSamplingPolicy
+                        .rankCandidates(fresh, getSessionContext())
+                        .filter((t) => isCandidateAcceptable(t as TrackLike, candidateTracks));
+                  candidateTracks.push(...candidatesForPage);
+                  if (candidateTracks.length >= 12) break;
+                }
+              } catch {
+                // fall through to next seed or AI recommendation
+              }
+            }
+            if (candidateTracks.length >= 12) break;
+          }
+        }
+
+        if (singlePassRanking && candidateTracks.length > 0) {
+          recordLanguageFeatureStd(computeBatchLanguageStd(candidateTracks, getSessionContext(), thompsonSamplingPolicy));
+          candidateTracks = thompsonSamplingPolicy.rankCandidates(candidateTracks, getSessionContext());
+        }
+
+        // Guard against stale asynchronous resolution if user navigated away during fetch
+        if (currentRef.current?.id !== startingTrackId) {
+          return [];
+        }
+
+        // 2. Fallback to recommendation engine with circadian, affinity, mood anchor, and discovery context
+        if (candidateTracks.length === 0) {
+          await fetchTasteQueueRecs();
+        }
 
       // Stale check after second fetch
       if (currentRef.current?.id !== startingTrackId) {
@@ -3799,8 +4001,50 @@ function savePodcastResumePosition(trackId: string, pos: number) {
       isExtendingRef.current = false;
       setExtending(false);
     }
-  }, [runRecommend, likes, history, dislikes, stats, settings, getSessionContext, applyFeedFilters, markFeedDisplayed, activeMood, selectedMood]);
+  }, [runRecommend, likes, downloadedTracks, history, dislikes, stats, settings, getSessionContext, getOtherSectionTracks, applyFeedFilters, markFeedDisplayed, isDeviceOffline, activeMood, selectedMood]);
   extendQueueRef.current = extendQueue;
+
+  /**
+   * Manually refreshes the upcoming queue (`index + 1` onward) without interrupting
+   * the currently playing track, pulling updated recommendations from latest likes/downloads.
+   */
+  const handleRefreshQueue = useCallback(async () => {
+    if (refreshingQueue || isExtendingRef.current || isDeviceOffline()) return;
+    const prevQueue = queueRef.current;
+    const curIdx = indexRef.current;
+    if (prevQueue.length === 0) return;
+
+    const keptQueue = prevQueue.slice(0, Math.min(prevQueue.length, curIdx + 1));
+    const discardedUpcoming = prevQueue.slice(curIdx + 1);
+    if (discardedUpcoming.length > 0) {
+      markFeedDisplayed(discardedUpcoming);
+      recordSeenTrackIdentities(discardedUpcoming);
+    }
+
+    setRefreshingQueue(true);
+    queueRef.current = keptQueue;
+    setQueue(keptQueue);
+    radioContinuationRef.current = undefined;
+    autoDjPageRef.current = (autoDjPageRef.current % 5) + 1;
+
+    try {
+      const added = await extendQueue({
+        discardedTracks: discardedUpcoming,
+        isManualRefresh: true,
+      });
+      if (added.length > 0) {
+        setQueueDirty(false);
+        showToast("Updated upcoming queue with fresh picks", 2500);
+      } else if (discardedUpcoming.length > 0) {
+        // Restore previous upcoming queue if network returned nothing
+        queueRef.current = prevQueue;
+        setQueue(prevQueue);
+        showToast("Couldn't fetch fresh queue right now", 2500);
+      }
+    } finally {
+      setRefreshingQueue(false);
+    }
+  }, [refreshingQueue, extendQueue, markFeedDisplayed, isDeviceOffline, showToast]);
 
   const searchFor = useCallback(
     async (term: string, searchType?: "songs" | "podcasts", filter?: SearchFilter, targetLimit?: number) => {
@@ -3830,10 +4074,32 @@ function savePodcastResumePosition(trackId: string, pos: number) {
       );
 
       setTab("search");
-      setSearching(true);
-      setSearchContinuation(undefined);
       searchPageRef.current = 1;
       setQuery((prev) => (prev.trim() === term.trim() ? prev : term));
+
+      // Offline-friendly local search over downloaded songs so Search never explodes or fails offline
+      if (isDeviceOffline()) {
+        activeSearchIdRef.current++;
+        setSearching(false);
+        setSearchContinuation(undefined);
+        const matchingDownloads = downloadedTracks.filter(
+          (track) =>
+            track.title.toLowerCase().includes(queryLower) ||
+            track.artist.toLowerCase().includes(queryLower) ||
+            (track.album || "").toLowerCase().includes(queryLower),
+        );
+        setResults(matchingDownloads);
+        showToast(
+          matchingDownloads.length > 0
+            ? `Offline search: found ${matchingDownloads.length} downloaded song${matchingDownloads.length === 1 ? "" : "s"}`
+            : "You're offline. No matching downloaded songs found.",
+          3500,
+        );
+        return;
+      }
+
+      setSearching(true);
+      setSearchContinuation(undefined);
       setMessage(null);
 
       const requestId = ++activeSearchIdRef.current;
@@ -3923,7 +4189,7 @@ function savePodcastResumePosition(trackId: string, pos: number) {
   }, [query, searchFilter, searchFor]);
 
   const loadMoreResults = useCallback(async () => {
-    if (loadingMoreSearch || !query.trim()) return;
+    if (loadingMoreSearch || !query.trim() || isDeviceOffline()) return;
     setLoadingMoreSearch(true);
     const nextPage = searchContinuation
       ? Number(searchContinuation) || (searchPageRef.current + 1)
@@ -4132,6 +4398,9 @@ function savePodcastResumePosition(trackId: string, pos: number) {
       ) {
         notifyLikedState(!wasLiked);
       }
+      if (!isPodcastTrack(track)) {
+        markTasteDirty();
+      }
       if (!wasLiked && !isPodcastTrack(track)) {
         if (!auth.isCloudAuth) {
           const prompted = safeStorage.getItem("melodymap.guest_like_prompted");
@@ -4172,7 +4441,15 @@ function savePodcastResumePosition(trackId: string, pos: number) {
     (track: Track) => {
       const willBeDisliked = !dislikedIds.has(track.id);
       toggleDislike(track);
+      if (!isPodcastTrack(track)) {
+        markTasteDirty();
+      }
       if (willBeDisliked && !isPodcastTrack(track)) {
+        setRecs((prev) => prev.filter((t) => t.id !== track.id && !areSameTrack(t, track as TrackLike)));
+        setDailyMixTracks((prev) => prev.filter((t) => t.id !== track.id && !areSameTrack(t, track as TrackLike)));
+        setQueue((prev) =>
+          prev.filter((t, i) => i <= indexRef.current || (t.id !== track.id && !areSameTrack(t, track as TrackLike))),
+        );
         const ctx = getSessionContext();
         const event = telemetry.logEvent({
           trackId: track.id,
@@ -4460,9 +4737,9 @@ function savePodcastResumePosition(trackId: string, pos: number) {
 
   // --- Effects ---
   useEffect(() => {
-    if (tab !== "mixes" || mix === "replay") return;
+    if (tab !== "mixes" || mix === "replay" || isDeviceOffline()) return;
     void loadMix(mix);
-  }, [tab, mix, loadMix]);
+  }, [tab, mix, loadMix, isDeviceOffline]);
 
   // Track tab changes for directional animations
   useEffect(() => {
@@ -4781,6 +5058,7 @@ function savePodcastResumePosition(trackId: string, pos: number) {
 
   // Pre-warm the next upcoming 3 tracks' audio streams in background for zero-gap screen-off playback
   useEffect(() => {
+    if (isDeviceOffline()) return;
     const upcoming = queue
       .slice(index + 1, index + 4)
       .filter((t) => !t.previewUrl)
@@ -4788,7 +5066,7 @@ function savePodcastResumePosition(trackId: string, pos: number) {
     if (upcoming.length > 0) {
       void runPrewarm({ data: { ids: upcoming } });
     }
-  }, [index, queue, runPrewarm]);
+  }, [index, queue, runPrewarm, isDeviceOffline]);
 
   const saveCurrentPlayback = useCallback(() => {
     const q = queueRef.current;
@@ -4839,9 +5117,10 @@ function savePodcastResumePosition(trackId: string, pos: number) {
     } catch { /* quota exceeded — ignore */ }
   }, [continuous]);
 
-  // Cleanup undo timer on unmount
+  // Cleanup toast & undo timers on unmount
   useEffect(() => {
     return () => {
+      if (messageTimerRef.current) clearTimeout(messageTimerRef.current);
       if (undoRef.current) clearTimeout(undoRef.current.timeout);
     };
   }, []);
@@ -4987,18 +5266,23 @@ function savePodcastResumePosition(trackId: string, pos: number) {
     }
   }, [hydrated, settings.languages, loadHomeFeeds, loadExploreFeeds]);
 
-  // Auto-populate explore feeds (new releases, old songs, trending) when switching to Explore tab if empty
+  // Auto-populate explore feeds (new releases, old songs, trending) once when switching to Explore tab if empty and online
   useEffect(() => {
-    if (!hydrated || tab !== "explore") return;
+    if (tab !== "explore") {
+      exploreAutoAttemptedRef.current = false;
+      return;
+    }
+    if (!hydrated || isDeviceOffline()) return;
     const hasEmptyExploreFeeds =
       oldSongsList.length === 0 ||
       trendingList.length === 0 ||
       !mixTracks.newrelease ||
       mixTracks.newrelease.length === 0;
-    if (hasEmptyExploreFeeds && !exploreLoading) {
+    if (hasEmptyExploreFeeds && !exploreLoading && !exploreAutoAttemptedRef.current) {
+      exploreAutoAttemptedRef.current = true;
       void loadExploreFeeds();
     }
-  }, [hydrated, tab, oldSongsList.length, trendingList.length, mixTracks.newrelease, exploreLoading, loadExploreFeeds]);
+  }, [hydrated, tab, oldSongsList.length, trendingList.length, mixTracks.newrelease, exploreLoading, loadExploreFeeds, isDeviceOffline]);
 
   useMediaSession(current, player.isPlaying, player.position, player.duration, {
     onPlay: () => {
@@ -5427,9 +5711,11 @@ function savePodcastResumePosition(trackId: string, pos: number) {
                             Good {new Date().getHours() < 12 ? "morning" : new Date().getHours() < 18 ? "afternoon" : "evening"}, <span className="text-animated-gradient">{auth.profile?.display_name?.split(" ")[0] || "Listener"}</span>
                           </h1>
                           <p className="text-xs text-muted-foreground font-normal mt-0.5">
-                            {likes.length === 0 && history.length === 0
+                            {likes.length === 0 && history.length === 0 && downloadedTracks.length === 0
                               ? "Fresh new releases & recently popular hits"
-                              : "Recommended based on your recent listening"}
+                              : (dailyMixDirty || madeForYouDirty)
+                                ? "Your likes & downloads updated — tap Refresh for new picks"
+                                : "Recommended based on your likes, downloads & listening"}
                           </p>
                         </div>
 
@@ -5437,12 +5723,25 @@ function savePodcastResumePosition(trackId: string, pos: number) {
                           <Button
                             variant="secondary"
                             size="sm"
-                            className="rounded-full bg-chip-subtle text-secondary-foreground hover:bg-chip-strong hover:text-foreground border-hair text-xs font-normal button-modern-hover active:scale-95 transition-transform"
+                            className={cn(
+                              "relative rounded-full text-xs font-normal button-modern-hover active:scale-95 transition-all",
+                              (dailyMixDirty || madeForYouDirty) && !(recLoading || dailyMixLoading)
+                                ? "bg-primary/15 text-primary hover:bg-primary/25 border border-primary/40 font-medium shadow-xs"
+                                : "bg-chip-subtle text-secondary-foreground hover:bg-chip-strong hover:text-foreground border-hair",
+                            )}
                             onClick={() => void loadHomeFeeds(undefined, Date.now())}
                             disabled={recLoading || dailyMixLoading}
+                            title={(dailyMixDirty || madeForYouDirty) ? "Update recommendations with your latest likes & downloads" : "Refresh recommendations"}
                           >
-                            {recLoading || dailyMixLoading ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin text-muted-foreground" /> : null}
-                            Refresh
+                            {recLoading || dailyMixLoading ? (
+                              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                            ) : (dailyMixDirty || madeForYouDirty) ? (
+                              <RotateCw className="mr-1.5 h-3.5 w-3.5 text-primary" />
+                            ) : null}
+                            {(dailyMixDirty || madeForYouDirty) && !(recLoading || dailyMixLoading) ? "Update Mix" : "Refresh"}
+                            {(dailyMixDirty || madeForYouDirty) && !(recLoading || dailyMixLoading) && (
+                              <span className="ml-1.5 h-1.5 w-1.5 rounded-full bg-primary animate-pulse" aria-hidden="true" />
+                            )}
                           </Button>
                         </div>
                       </div>
@@ -5464,6 +5763,8 @@ function savePodcastResumePosition(trackId: string, pos: number) {
                         dailyMixLoading={dailyMixLoading}
                         freshVoicesLoading={freshVoicesLoading}
                         recLoading={recLoading}
+                        dailyMixUpdated={dailyMixDirty}
+                        madeForYouUpdated={madeForYouDirty}
                         onRefreshDailyMix={handleRefreshDailyMix}
                         onRefreshFreshVoices={handleRefreshFreshVoices}
                         onRefreshMadeForYou={handleRefreshMadeForYou}
@@ -6403,6 +6704,9 @@ function savePodcastResumePosition(trackId: string, pos: number) {
             }
           }}
           onReorder={handleReorderQueue}
+          onRefreshQueue={() => void handleRefreshQueue()}
+          refreshingQueue={refreshingQueue || extending}
+          queueUpdated={queueDirty}
           onRemove={(i) => {
             setQueue((prev) => prev.filter((_, x) => x !== i));
             if (i < index) {

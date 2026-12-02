@@ -31,6 +31,10 @@ export interface FeedExclusions {
   previouslyDisplayedIds?: ReadonlySet<string> | undefined;
   /** Track IDs the user has liked. Excluded from fresh picks; Library is unaffected. */
   likedIds?: ReadonlySet<string> | undefined;
+  /** Track IDs the user has already downloaded. Excluded from fresh discovery picks so refresh delivers new songs. */
+  downloadedIds?: ReadonlySet<string> | undefined;
+  /** Track IDs the user has disliked. Always excluded. */
+  dislikedIds?: ReadonlySet<string> | undefined;
   /** Track IDs played recently (session history). Excluded where available. */
   recentlyPlayedIds?: ReadonlySet<string> | undefined;
   /** ID of the track currently loaded/playing. Always excluded. */
@@ -39,6 +43,10 @@ export interface FeedExclusions {
   previouslyDisplayed?: readonly TrackLike[] | undefined;
   /** Real liked track objects — a re-upload of a liked song is also excluded. */
   liked?: readonly TrackLike[] | undefined;
+  /** Real downloaded track objects — fuzzy exclusion across upload IDs. */
+  downloaded?: readonly TrackLike[] | undefined;
+  /** Real disliked track objects — fuzzy exclusion across upload IDs. */
+  disliked?: readonly TrackLike[] | undefined;
   /** Real recently-played track objects — fuzzy exclusion across upload IDs. */
   recentlyPlayed?: readonly TrackLike[] | undefined;
   /** The currently loaded track object — fuzzy exclusion across upload IDs. */
@@ -157,47 +165,62 @@ export function filterFeedCandidates<T extends TrackLike>(
   tracks: readonly T[],
   exclusions: FeedExclusions,
 ): T[] {
-  const displayedIds = exclusions.previouslyDisplayedIds;
-  const likedIds = exclusions.likedIds;
-  const playedIds = exclusions.recentlyPlayedIds;
   const currentId = exclusions.currentTrackId ?? null;
-
-  const displayedTracks = exclusions.previouslyDisplayed ?? [];
-  const likedTracks = exclusions.liked ?? [];
-  const playedTracks = exclusions.recentlyPlayed ?? [];
   const currentTrack = exclusions.current ?? null;
+  const exclusionPairs: Array<{ ids?: ReadonlySet<string> | undefined; list: readonly TrackLike[] }> = [
+    { ids: exclusions.previouslyDisplayedIds, list: exclusions.previouslyDisplayed ?? [] },
+    { ids: exclusions.likedIds, list: exclusions.liked ?? [] },
+    { ids: exclusions.downloadedIds, list: exclusions.downloaded ?? [] },
+    { ids: exclusions.dislikedIds, list: exclusions.disliked ?? [] },
+    { ids: exclusions.recentlyPlayedIds, list: exclusions.recentlyPlayed ?? [] },
+  ];
 
   const out: T[] = [];
   for (const t of tracks) {
     const id = trackIdOf(t);
     if (!id) continue;
 
-    // 1. Duration filter: only 0 < secs <= 600
+    // 1. Duration & original-song quality gate
     if (!hasPlayableDuration(t)) continue;
     if (!isOriginalSong(t)) continue;
 
     // 2. In-pool logical duplicate removal: first valid occurrence wins
     if (out.some((existing) => sameSong(existing, t))) continue;
 
-    // 3. Exclude previously displayed songs in this session
-    if (displayedIds?.has(id)) continue;
-    if (displayedTracks.some((r) => sameSong(r, t))) continue;
+    // 3. Exclude previously displayed, liked, downloaded, disliked, and recently played tracks
+    const isExcluded = exclusionPairs.some(
+      ({ ids, list }) => ids?.has(id) || list.some((r) => sameSong(r, t)),
+    );
+    if (isExcluded) continue;
 
-    // 4. Exclude liked songs (they stay in the Library)
-    if (likedIds?.has(id)) continue;
-    if (likedTracks.some((r) => sameSong(r, t))) continue;
-
-    // 5. Exclude recently played songs
-    if (playedIds?.has(id)) continue;
-    if (playedTracks.some((r) => sameSong(r, t))) continue;
-
-    // 6. Exclude current track
+    // 4. Exclude current track
     if (currentId && id === currentId) continue;
     if (currentTrack && sameSong(currentTrack, t)) continue;
 
     out.push(t);
   }
   return out;
+}
+
+/**
+ * Filters out any candidate that matches a track already displayed in other sections
+ * or queues using both exact ID matching and fuzzy same-song identity detection.
+ */
+export function excludeSectionDuplicates<T extends TrackLike>(
+  candidates: readonly T[],
+  otherSectionTracks: readonly TrackLike[],
+): T[] {
+  if (otherSectionTracks.length === 0) return [...candidates];
+  const excludedIds = new Set<string>();
+  for (const ot of otherSectionTracks) {
+    if (ot?.id) excludedIds.add(ot.id);
+  }
+  return candidates.filter(
+    (c) =>
+      Boolean(c?.id) &&
+      !excludedIds.has(c.id) &&
+      !otherSectionTracks.some((ot) => isFuzzySameSong(c, ot)),
+  );
 }
 
 /**

@@ -408,10 +408,6 @@ export class ThompsonSamplingPolicy implements RecommendationPolicy {
       const isDownloadedArtist = context.downloadedTracks
         ? context.downloadedTracks.some((d) => normalizeArtistAlias(d.artist) === normArtist)
         : false;
-      const isDownloadedTrack = Boolean(
-        (context.downloadedIds && context.downloadedIds.has(candidateId)) ||
-        (context.downloadedTracks && context.downloadedTracks.some((d) => areSameTrack(d, candidate))),
-      );
 
       let totalPlays = 0;
       let completions = 0;
@@ -422,8 +418,16 @@ export class ThompsonSamplingPolicy implements RecommendationPolicy {
         context.tasteProfile?.topComposers?.some((c) => normalizeArtistAlias(c.name) === normArtist),
       );
       const trackMovie = extractTrackMovieOrAlbum(candidate);
+      const sharesDownloadedSoundtrack = Boolean(
+        trackMovie && context.downloadedTracks?.some((d) => extractTrackMovieOrAlbum(d) === trackMovie),
+      );
+      const sharesLikedSoundtrack = Boolean(
+        trackMovie && context.likedTracks?.some((l) => extractTrackMovieOrAlbum(l) === trackMovie),
+      );
       const isTopSoundtrack = Boolean(
-        trackMovie && context.tasteProfile?.topSoundtracks?.some((s) => s.name.toLowerCase().trim() === trackMovie),
+        sharesDownloadedSoundtrack ||
+        sharesLikedSoundtrack ||
+        (trackMovie && context.tasteProfile?.topSoundtracks?.some((s) => s.name.toLowerCase().trim() === trackMovie)),
       );
 
       if (context.stats) {

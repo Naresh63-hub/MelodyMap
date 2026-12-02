@@ -211,10 +211,15 @@ function RootComponent() {
     applyTheme();
   }, []);
 
-  // Listen for Vite preload errors (e.g. dynamically imported chunk updates) and reload safely
+  // Listen for Vite preload errors (e.g. dynamically imported chunk updates) and reload safely when online
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const handlePreloadError = () => {
+    const handlePreloadError = (event: Event) => {
+      // Never reload the page while offline; doing so destroys the loaded offline shell
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        event.preventDefault();
+        return;
+      }
       try {
         const lastAttempt = safeSessionStorage.getItem("melodymap.chunk_recovery");
         const now = Date.now();

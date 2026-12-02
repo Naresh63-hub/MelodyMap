@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   Play,
   Plus,
@@ -69,6 +70,7 @@ export function TrackList({
   onOpenOptions,
   variant = "standard",
 }: Props) {
+  const [brokenImgIds, setBrokenImgIds] = useState<Set<string>>(() => new Set());
 
 
   if (tracks.length === 0) {
@@ -106,12 +108,26 @@ export function TrackList({
               className="relative h-10 w-10 sm:h-11 sm:w-11 shrink-0 overflow-hidden rounded-md bg-card border border-hair transition-transform duration-150 active:scale-95"
               aria-label={`Play ${track.title}`}
             >
-              <img
-                src={getOptimizedThumbnailUrl(track.thumbnail)}
-                alt=""
-                loading="lazy"
-                className="h-full w-full object-cover"
-              />
+              {track.thumbnail && !brokenImgIds.has(track.id) ? (
+                <img
+                  src={getOptimizedThumbnailUrl(track.thumbnail)}
+                  alt=""
+                  loading="lazy"
+                  onError={() =>
+                    setBrokenImgIds((prev) => {
+                      if (prev.has(track.id)) return prev;
+                      const next = new Set(prev);
+                      next.add(track.id);
+                      return next;
+                    })
+                  }
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center bg-surface text-primary/60">
+                  <Music2 className="h-4 w-4" />
+                </div>
+              )}
               <div className="absolute inset-0 bg-black/40 opacity-0 transition-opacity duration-200 group-hover:opacity-100" />
               <span className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 transition-opacity duration-200 group-hover:opacity-100">
                 {active && isPlaying ? (

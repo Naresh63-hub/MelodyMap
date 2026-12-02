@@ -35,6 +35,10 @@ export class ErrorBoundary extends Component<Props, State> {
       msg.includes("Importing a module script failed");
 
     if (isChunkOrImportError && typeof window !== "undefined") {
+      // Never force-reload when offline: reloading offline destroys the already-loaded app
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        return;
+      }
       try {
         const lastAttempt = safeSessionStorage.getItem("melodymap.chunk_recovery");
         const now = Date.now();

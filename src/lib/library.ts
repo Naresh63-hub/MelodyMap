@@ -941,6 +941,37 @@ export function topArtists(stats: Stats, likes: Track[], limit = 12, downloads?:
     .map(([normA]) => displayMap.get(normA) || normA);
 }
 
+/**
+ * Extracts primary artist names from the user's most recently downloaded and liked
+ * songs (head-first), ensuring newly liked/downloaded artists aren't drowned out
+ * by historical play counts on refresh.
+ */
+export function recentTasteArtists(
+  likes: readonly Track[],
+  downloads?: readonly Track[],
+  limit = 8,
+): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const dlList = downloads ?? [];
+  const maxLen = Math.max(dlList.length, likes.length);
+
+  const pushArtist = (raw?: string) => {
+    if (!raw || out.length >= limit) return;
+    const primary = raw.split(/[,&/|]|\b(?:feat|ft|featuring|with|and)\b/i)[0]?.trim() || raw.trim();
+    const key = primary.toLowerCase();
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    out.push(primary);
+  };
+
+  for (let i = 0; i < maxLen && out.length < limit; i++) {
+    if (i < dlList.length) pushArtist(dlList[i]?.artist);
+    if (i < likes.length) pushArtist(likes[i]?.artist);
+  }
+  return out;
+}
+
 /** Songs you keep skipping — a strong negative signal for the next picks. */
 export function skippedLabels(stats: Stats, limit = 15): string[] {
   return Object.values(stats)

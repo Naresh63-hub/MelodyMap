@@ -65,6 +65,9 @@ type Props = {
   dailyMixLoading?: boolean | undefined;
   freshVoicesLoading?: boolean | undefined;
   recLoading?: boolean | undefined;
+  tasteUpdated?: boolean | undefined;
+  dailyMixUpdated?: boolean | undefined;
+  madeForYouUpdated?: boolean | undefined;
   onRefreshDailyMix?: (() => void) | undefined;
   onRefreshFreshVoices?: (() => void) | undefined;
   onRefreshMadeForYou?: (() => void) | undefined;
@@ -358,6 +361,7 @@ function SectionHeader({
   icon: Icon,
   onRefresh,
   refreshing = false,
+  tasteUpdated = false,
 }: {
   title: string;
   subtitle?: string;
@@ -365,6 +369,7 @@ function SectionHeader({
   count?: number;
   onRefresh?: (() => void) | undefined;
   refreshing?: boolean | undefined;
+  tasteUpdated?: boolean | undefined;
 }) {
   return (
     <div className="flex items-center justify-between mb-3 px-0.5">
@@ -373,10 +378,20 @@ function SectionHeader({
         <h2 className="text-base font-semibold tracking-tight text-foreground">{title}</h2>
       </div>
       <div className="flex items-center gap-2">
-        {subtitle && (
-          <span className="text-[11px] font-normal text-muted-foreground">
-            {subtitle}
-          </span>
+        {tasteUpdated && onRefresh && !refreshing ? (
+          <button
+            type="button"
+            onClick={onRefresh}
+            className="text-[11px] font-medium text-primary hover:underline cursor-pointer"
+          >
+            New picks ready
+          </button>
+        ) : (
+          subtitle && (
+            <span className="text-[11px] font-normal text-muted-foreground">
+              {subtitle}
+            </span>
+          )
         )}
         {onRefresh && (
           <button
@@ -384,10 +399,16 @@ function SectionHeader({
             onClick={onRefresh}
             disabled={refreshing}
             aria-label={`Refresh ${title}`}
-            title={`Refresh ${title}`}
-            className="flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground hover:text-foreground hover:bg-chip-subtle active:scale-95 transition-all cursor-pointer disabled:opacity-50"
+            title={tasteUpdated ? `Refresh ${title} with updated likes & downloads` : `Refresh ${title}`}
+            className={cn(
+              "relative flex h-7 w-7 items-center justify-center rounded-full hover:text-foreground hover:bg-chip-subtle active:scale-95 transition-all cursor-pointer disabled:opacity-50",
+              tasteUpdated && !refreshing ? "text-primary bg-primary/10" : "text-muted-foreground",
+            )}
           >
             <RotateCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin text-primary")} />
+            {tasteUpdated && !refreshing && (
+              <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-primary animate-pulse" aria-hidden="true" />
+            )}
           </button>
         )}
       </div>
@@ -422,6 +443,9 @@ export function MobileHomeSections({
   dailyMixLoading = false,
   freshVoicesLoading = false,
   recLoading = false,
+  tasteUpdated = false,
+  dailyMixUpdated,
+  madeForYouUpdated,
   onRefreshDailyMix,
   onRefreshFreshVoices,
   onRefreshMadeForYou,
@@ -522,6 +546,7 @@ export function MobileHomeSections({
             icon={Sparkles}
             onRefresh={onRefreshDailyMix}
             refreshing={dailyMixLoading}
+            tasteUpdated={dailyMixUpdated ?? tasteUpdated}
           />
           {visibleDailyMix.length > 0 ? (
             <HorizontalScrollRow
@@ -617,6 +642,7 @@ export function MobileHomeSections({
             icon={Music2}
             onRefresh={onRefreshMadeForYou}
             refreshing={recLoading}
+            tasteUpdated={madeForYouUpdated ?? tasteUpdated}
           />
           {visibleRecommended.length > 0 ? (
             <VerticalSongList

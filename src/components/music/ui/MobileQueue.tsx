@@ -1,4 +1,4 @@
-import { X, Trash2, GripVertical, Music2 } from "lucide-react";
+import { X, Trash2, GripVertical, Music2, RotateCw } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { Equalizer } from "@/components/music/NowPlayingViz";
@@ -15,11 +15,14 @@ type Props = {
   onClear: () => void;
   onClose: () => void;
   onReorder?: (from: number, to: number) => void;
+  onRefreshQueue?: () => void;
+  refreshingQueue?: boolean;
+  queueUpdated?: boolean;
 };
 
 /**
  * Mobile queue panel rendered as a bottom sheet.
- * Shows now playing + upcoming tracks with drag-to-reorder support.
+ * Shows now playing + upcoming tracks with drag-to-reorder and manual refresh support.
  */
 export function MobileQueue({
   tracks,
@@ -30,6 +33,9 @@ export function MobileQueue({
   onClear,
   onClose,
   onReorder,
+  onRefreshQueue,
+  refreshingQueue = false,
+  queueUpdated = false,
 }: Props) {
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [overIndex, setOverIndex] = useState<number | null>(null);
@@ -70,8 +76,34 @@ export function MobileQueue({
 
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-2 border-b border-hair">
-          <h3 className="text-base font-bold text-foreground">Queue</h3>
           <div className="flex items-center gap-2">
+            <h3 className="text-base font-bold text-foreground">Queue</h3>
+            {queueUpdated && !refreshingQueue && (
+              <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-primary/15 text-primary border border-primary/30">
+                Taste updated
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5">
+            {onRefreshQueue && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={onRefreshQueue}
+                disabled={refreshingQueue || tracks.length === 0}
+                title={queueUpdated ? "Update upcoming queue with your latest likes & downloads" : "Refresh upcoming queue"}
+                aria-label="Refresh upcoming queue"
+                className={cn(
+                  "text-xs h-8 px-2.5 rounded-full transition-colors",
+                  queueUpdated && !refreshingQueue
+                    ? "text-primary bg-primary/10 hover:bg-primary/20 font-medium"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <RotateCw className={cn("h-3.5 w-3.5 mr-1", refreshingQueue && "animate-spin text-primary")} />
+                {refreshingQueue ? "Updating..." : "Refresh"}
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="sm"
