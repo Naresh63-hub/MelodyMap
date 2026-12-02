@@ -168,6 +168,7 @@ import {
   hasPlayableDuration,
   isFuzzySameSong,
   MAX_TRACK_DURATION_SECONDS,
+  partitionAndRankRefreshedMix,
   sameSong,
 } from "@/lib/feed-freshness";
 import {
@@ -2087,9 +2088,13 @@ function savePodcastResumePosition(trackId: string, pos: number) {
           let fresh = applyFeedFilters(pureMusic);
           if (fresh.length < 15) {
             const altPage = (targetPage % 5) + 1;
+            const minimalRecentSeen = isExplicitRefresh
+              ? [...new Set([...prevDailyMixIds, ...otherSectionTracks.map((o) => o.id).filter(Boolean)])].slice(0, 250)
+              : safeRecentSeenIds;
             const res2 = await runDailyMix({
               data: {
                 ...dailyMixBasePayload,
+                recentSeenIds: minimalRecentSeen,
                 page: altPage,
                 refreshNonce: `${nonce}-alt`,
               },
@@ -2103,10 +2108,11 @@ function savePodcastResumePosition(trackId: string, pos: number) {
           // Alternative recommendation backfill if cross-section deduplication left too few tracks
           if (fresh.length < 10) {
             try {
-              const altMoods = ["Melody", "Hits", "Chill", "Romantic"];
+              const altMoods = ["Melody", "Hits", "Chill", "Romantic", "Trending", "Party", "Late Night"];
+              const moodIdx = (targetPage + Math.floor(Math.random() * altMoods.length)) % altMoods.length;
               const moodPick = await runMoodPicks({
                 data: {
-                  mood: altMoods[(targetPage - 1) % altMoods.length] || "Melody",
+                  mood: altMoods[moodIdx] || "Melody",
                   languages: settings.languages,
                   language: settings.primaryLanguage || (settings.languages.length > 0 ? settings.languages[0] : undefined),
                 },
@@ -2119,35 +2125,31 @@ function savePodcastResumePosition(trackId: string, pos: number) {
           }
 
           const candidateMix = fresh.length >= 8 ? fresh : excludeSectionDuplicates(pureMusic, otherSectionTracks);
-          const viablePool = candidateMix.length > 0 ? candidateMix : pureMusic;
+          const viablePool = dedupeTracks(candidateMix.length > 0 ? candidateMix : pureMusic);
 
-          let finalMixPool: Track[];
-          if (isExplicitRefresh && prevDailyMix.length > 0) {
-            // Fresh songs not in previous batch guaranteed at top of Daily Mix
-            const freshFromPrev = viablePool.filter(
-              (t) => !prevDailyMix.some((pr) => pr.id === t.id || isFuzzySameSong(pr, t)),
-            );
-            const backfill = viablePool.filter(
-              (t) => !freshFromPrev.some((f) => f.id === t.id || isFuzzySameSong(f, t)),
-            );
-            finalMixPool = freshFromPrev.length >= 8
-              ? freshFromPrev
-              : dedupeTracks([...freshFromPrev, ...backfill]);
-          } else {
-            finalMixPool = viablePool;
-          }
-
-          const dedupedFresh = dedupeTracks(finalMixPool);
-          const ranked = thompsonSamplingPolicy.rankCandidates(dedupedFresh, getSessionContext());
-          const diversified = diversifyTrackList(ranked, {
+          const sessionCtx = getSessionContext();
+          const orderedMix = partitionAndRankRefreshedMix(
+            viablePool,
+            isExplicitRefresh ? prevDailyMix : [],
+            (items) => thompsonSamplingPolicy.rankCandidates(items, sessionCtx),
+            { minFreshBeforeBackfill: 8 },
+          );
+          const diversified = diversifyTrackList(orderedMix, {
             maxPerArtist: 2,
             maxPerAlbum: 1,
             minArtistSpacing: 2,
             minAlbumSpacing: 3,
           });
-          const cleanMix = excludeSectionDuplicates(dedupeTracks(diversified), otherSectionTracks);
+          // Preserve strict unseen-first priority after diversification on explicit refresh
+          const finalOrdered = isExplicitRefresh && prevDailyMix.length > 0
+            ? partitionAndRankRefreshedMix(diversified, prevDailyMix, (items) => items, {
+                minFreshBeforeBackfill: Number.MAX_SAFE_INTEGER,
+              })
+            : diversified;
+          const cleanMix = excludeSectionDuplicates(dedupeTracks(finalOrdered), otherSectionTracks);
           if (cleanMix.length > 0) {
             tagTrackSource(cleanMix, "daily-mix");
+            dailyMixTracksRef.current = cleanMix;
             setDailyMixTracks(cleanMix);
             markFeedDisplayed(cleanMix);
             writeHomeCache({ dailyMixTracks: cleanMix });
@@ -5342,9 +5344,13 @@ function savePodcastResumePosition(trackId: string, pos: number) {
       setFreshVoicesTracks(cleanFreshVoices);
     }
 
-    // Initial load: Only fetch recommendations on startup if cached feed is completely empty or missing a section.
-    // Preserves user's songs across app launches without auto-refreshing (refreshes only on manual pull-down or Refresh tap).
-    const hasCachedHome = cleanRecs.length >= 5 && cleanDailyMix.length >= 5;
+    // Initial load: Only fetch recommendations on startup if cached feed is stale (previous day) or missing a section.
+    // Preserves same-day songs across app launches without auto-refreshing (refreshes on manual pull-down, Refresh tap, or new day).
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const cacheFromToday =
+      Boolean(cachedFeed.timestamp) &&
+      new Date(cachedFeed.timestamp as number).toISOString().slice(0, 10) === todayIso;
+    const hasCachedHome = cacheFromToday && cleanRecs.length >= 5 && cleanDailyMix.length >= 5;
     markFeedDisplayed([
       ...cleanRecs,
       ...cleanDailyMix,

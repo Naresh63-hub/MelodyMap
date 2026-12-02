@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { Track } from "./types";
-import { isFuzzySameSong, sameSong, filterFeedCandidates, excludeSectionDuplicates } from "./feed-freshness";
+import { isFuzzySameSong, sameSong, filterFeedCandidates, excludeSectionDuplicates, partitionAndRankRefreshedMix } from "./feed-freshness";
 import { dedupeTracks, diversifyTrackList, type TrackLike } from "./track-dedup";
 import { ThompsonSamplingPolicy, type SessionContext } from "./bandit-policy";
 import { recentTasteArtists } from "./library";
@@ -650,6 +650,47 @@ describe("Home Feed Refresh, Daily Mix Isolation, and Explore More Songs", () =>
       expect(updatedQueue.slice(1).map((t) => t.id)).toEqual(["fresh-up-1"]);
       expect(queueDirty).toBe(false);
       expect(madeForYouDirty).toBe(true);
+    });
+
+    it("keeps fresh Daily Mix tracks strictly ahead of old backfill even when ranker scores old tracks higher", () => {
+      const prevDailyMix: Track[] = [
+        makeTrack("old-fav-1", "Previous Top Hit 1", "Favorite Artist"),
+        makeTrack("old-fav-2", "Previous Top Hit 2", "Favorite Artist"),
+      ];
+      const candidates: Track[] = [
+        makeTrack("old-fav-1", "Previous Top Hit 1", "Favorite Artist"),
+        makeTrack("old-fav-2", "Previous Top Hit 2", "Favorite Artist"),
+        makeTrack("new-1", "Brand New Song 1", "Other Artist A"),
+        makeTrack("new-2", "Brand New Song 2", "Other Artist B"),
+      ];
+
+      // Simulate a ranker that would otherwise score "Favorite Artist" old songs higher than "Other Artist" new songs
+      const rankWithBias = (items: Track[]) =>
+        [...items].sort((a, b) => (a.artist === "Favorite Artist" ? -1 : 1) - (b.artist === "Favorite Artist" ? -1 : 1));
+
+      const result = partitionAndRankRefreshedMix(candidates, prevDailyMix, rankWithBias, {
+        minFreshBeforeBackfill: 8,
+      });
+
+      expect(result.slice(0, 2).map((t) => t.id)).toEqual(["new-1", "new-2"]);
+      expect(result.slice(2).map((t) => t.id)).toEqual(["old-fav-1", "old-fav-2"]);
+    });
+
+    it("drops previous Daily Mix tracks entirely once enough fresh candidates exist", () => {
+      const prevDailyMix: Track[] = [makeTrack("old-1", "Old Song", "Artist Old")];
+      const candidates: Track[] = [
+        makeTrack("old-1", "Old Song", "Artist Old"),
+        ...Array.from({ length: 10 }, (_, i) =>
+          makeTrack(`fresh-${i + 1}`, `Fresh Song ${i + 1}`, `Artist ${i + 1}`),
+        ),
+      ];
+
+      const result = partitionAndRankRefreshedMix(candidates, prevDailyMix, (items) => items, {
+        minFreshBeforeBackfill: 8,
+      });
+
+      expect(result).toHaveLength(10);
+      expect(result.some((t) => t.id === "old-1")).toBe(false);
     });
   });
 });

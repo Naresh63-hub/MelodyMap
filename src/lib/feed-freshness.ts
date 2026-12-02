@@ -312,3 +312,34 @@ export function createSessionFeedState(): SessionFeedState {
     },
   };
 }
+
+/**
+ * Ensures explicit Daily Mix / section refreshes strictly place unseen songs ahead
+ * of any needed backfill, so downstream ranking (e.g. Thompson Sampling) never
+ * promotes previously displayed songs back into top slots.
+ */
+export function partitionAndRankRefreshedMix<T extends TrackLike>(
+  candidates: readonly T[],
+  previousMix: readonly T[],
+  rankFn: (items: T[]) => T[],
+  options?: { minFreshBeforeBackfill?: number },
+): T[] {
+  const minFresh = options?.minFreshBeforeBackfill ?? 8;
+  if (previousMix.length === 0) {
+    return rankFn([...candidates]);
+  }
+
+  const freshFromPrev = candidates.filter(
+    (t) => !previousMix.some((pr) => pr.id === t.id || sameSong(pr, t)),
+  );
+  const rankedFresh = rankFn(freshFromPrev);
+  if (rankedFresh.length >= minFresh) {
+    return rankedFresh;
+  }
+
+  const backfill = candidates.filter(
+    (t) => !freshFromPrev.some((f) => f.id === t.id || sameSong(f, t)),
+  );
+  const rankedBackfill = rankFn(backfill);
+  return [...rankedFresh, ...rankedBackfill];
+}

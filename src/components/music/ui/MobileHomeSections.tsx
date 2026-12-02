@@ -1,5 +1,5 @@
 import { MoreHorizontal, MoreVertical, Music2, Pause, Play, RotateCw, Sparkles, Users, WifiOff } from "lucide-react";
-import { useRef, useMemo, useState } from "react";
+import { useRef, useMemo, useState, useEffect } from "react";
 import { cn } from "@/lib/utils";
 import { getOptimizedThumbnailUrl } from "@/lib/network-mode";
 import type { Track } from "@/lib/library";
@@ -110,6 +110,13 @@ function HorizontalScrollRow({
   downloadProgress?: Record<string, number> | undefined;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const firstTrackId = tracks[0]?.id ?? null;
+
+  useEffect(() => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollLeft = 0;
+    }
+  }, [firstTrackId]);
 
   return (
     <div

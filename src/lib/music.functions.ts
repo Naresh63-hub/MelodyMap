@@ -1985,23 +1985,23 @@ export const getDailyMix = createServerFn({ method: "POST" })
         refreshShift,
         Boolean(data.refreshNonce),
       );
-      // Generate artist-specific mix queries (recent liked/downloaded first, then top artists)
+      // Generate artist-specific mix queries using original soundtrack/track keywords
+      // (avoiding "best of ..." compilation albums which are filtered out by isOriginalSong)
+      const mixTemplates = ["hit songs", "melody songs", "latest songs", "movie songs", "super hit songs"];
       const artistMixQueries: string[] = [];
-      for (const art of artists.slice(0, 6)) {
-        artistMixQueries.push(`${art} radio mix`);
-        artistMixQueries.push(`best of ${art}`);
-      }
+      artists.slice(0, 8).forEach((art, idx) => {
+        const tpl1 = mixTemplates[(refreshShift + idx) % mixTemplates.length]!;
+        const tpl2 = mixTemplates[(refreshShift + idx + 2) % mixTemplates.length]!;
+        artistMixQueries.push(`${art} ${tpl1}`);
+        artistMixQueries.push(`${art} ${tpl2}`);
+      });
       const pickedArtistMix = data.refreshNonce
-        ? shuffleArray(rotateItems(artistMixQueries, refreshShift)).slice(0, 4)
-        : seededShuffleArray(artistMixQueries, `${dateSeed}-art`).slice(0, 4);
+        ? shuffleArray(rotateItems(artistMixQueries, refreshShift)).slice(0, 6)
+        : seededShuffleArray(artistMixQueries, `${dateSeed}-art`).slice(0, 5);
       pickedQueries = [...new Set([...pickedNew, ...pickedOld, ...pickedArtistMix])];
     }
 
-    let queryCandidates = await runQueryBatch(pickedQueries, 12, true, bypassCache, page);
-    if (queryCandidates.length < 15 && page > 1) {
-      const backfill = await runQueryBatch(pickedQueries, 12, true, bypassCache, 1);
-      queryCandidates = [...queryCandidates, ...backfill];
-    }
+    let queryCandidates = await runQueryBatch(pickedQueries, 20, true, bypassCache, page);
 
     const seenIds = new Set<string>();
     const seenKeys = new Set<string>();
@@ -2016,29 +2016,66 @@ export const getDailyMix = createServerFn({ method: "POST" })
       ...(data.recentSeenIds ?? []),
     ]);
 
-    for (const t of queryCandidates) {
-      if (!t || !t.id || seenIds.has(t.id)) continue;
+    const addCandidateIfEligible = (t: Track) => {
+      if (!t || !t.id || seenIds.has(t.id)) return;
       const key = getTrackDedupeKey(t.title, t.artist);
-      if (key && seenKeys.has(key)) continue;
+      if (key && seenKeys.has(key)) return;
       const artKey = norm(t.artist);
-      if (penalizedSet.has(artKey) || penalizedSet.has(normalizeArtistAlias(t.artist))) continue;
+      if (penalizedSet.has(artKey) || penalizedSet.has(normalizeArtistAlias(t.artist))) return;
       if (
         matchesExclusionSet(t.title, t.artist, t.id, likedSet) ||
         matchesExclusionSet(t.title, t.artist, t.id, downloadedSet) ||
         matchesExclusionSet(t.title, t.artist, t.id, dislikedSet) ||
         matchesExclusionSet(t.title, t.artist, t.id, excludeSet)
-      ) continue;
+      ) {
+        return;
+      }
+      if (isNewUser && isOldEraTrack(t)) return;
+      if (languages.length > 0 && !isLanguageConsistent(t, languages)) return;
+      if (!isOriginalSong(t)) return;
       if (key) seenKeys.add(key);
       seenIds.add(t.id);
       deduplicatedCandidates.push(t);
+    };
+
+    for (const t of queryCandidates) {
+      addCandidateIfEligible(t);
     }
 
-    // Rigorous language consistency and zero old songs for new users:
-    const consistent = deduplicatedCandidates.filter((t) => {
-      if (isNewUser && isOldEraTrack(t)) return false;
-      const langOk = languages.length > 0 ? isLanguageConsistent(t, languages) : true;
-      return langOk && isOriginalSong(t);
-    });
+    // Deep catalog backfill when taste queries saturate or exclusions thin the pool:
+    // rotates across language artists, fresh releases, and trending charts at varied pages.
+    if (deduplicatedCandidates.length < count) {
+      const { getSaavnNewReleases, getSaavnTrendingSongs } = await import("./providers/saavn");
+      const activeLangs = languages.length > 0 ? languages : ["Telugu", "Hindi", "Tamil", "English"];
+      const rotatedArtistQueries: string[] = [];
+      for (const lang of activeLangs) {
+        const pool = LANGUAGE_ARTISTS[lang] || [];
+        const shifted = rotateItems(pool, refreshShift + page * 3);
+        for (const art of shifted.slice(0, 4)) {
+          rotatedArtistQueries.push(`${art} ${lang} songs`);
+        }
+      }
+      const deepPage = Math.max(1, ((page + refreshShift) % 4) + 1);
+      const [rotatedTracks, newReleases, trendingHits] = await Promise.all([
+        rotatedArtistQueries.length > 0
+          ? runQueryBatch(rotatedArtistQueries.slice(0, 6), 15, true, bypassCache, deepPage).catch(() => [])
+          : Promise.resolve([]),
+        getSaavnNewReleases(activeLangs, 25, data.refreshNonce, deepPage).catch(() => []),
+        getSaavnTrendingSongs(activeLangs, 25, data.refreshNonce, deepPage).catch(() => []),
+      ]);
+      for (const t of [...rotatedTracks, ...(newReleases as Track[]), ...(trendingHits as Track[])]) {
+        addCandidateIfEligible(t);
+      }
+    }
+
+    if (deduplicatedCandidates.length < Math.min(10, count) && page > 1) {
+      const backfill = await runQueryBatch(pickedQueries, 18, true, bypassCache, 1);
+      for (const t of backfill) {
+        addCandidateIfEligible(t);
+      }
+    }
+
+    const consistent = deduplicatedCandidates;
     const shuffled = data.refreshNonce
       ? shuffleArray(consistent)
       : seededShuffleArray(consistent, `${dateSeed}-final`);
