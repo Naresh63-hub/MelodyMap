@@ -151,6 +151,7 @@ import {
 import { resolveRestorablePlayback, resolveRestoreStartSeconds } from "@/lib/playback-restore";
 import {
   installMediaCommandHandler,
+  isNativeCallActive,
   isNativePlaybackEnv,
   notifyPlaybackPosition,
   notifyPlaybackState,
@@ -4923,6 +4924,7 @@ function savePodcastResumePosition(trackId: string, pos: number) {
     if (!isNativePlaybackEnv()) return;
     return installMediaCommandHandler({
       play: () => {
+        if (isNativeCallActive()) return;
         if (!isPlayingRef.current) nativeHandlersRef.current.togglePlay();
       },
       pause: () => {
@@ -5286,7 +5288,7 @@ function savePodcastResumePosition(trackId: string, pos: number) {
 
   useMediaSession(current, player.isPlaying, player.position, player.duration, {
     onPlay: () => {
-      if (sleepTimerService.isExpired() || sleepTimerHaltedRef.current) {
+      if (isNativeCallActive() || sleepTimerService.isExpired() || sleepTimerHaltedRef.current) {
         return;
       }
       player.play();

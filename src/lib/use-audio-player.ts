@@ -30,6 +30,7 @@ import {
   EQUALIZER_SPECS,
   setAudioElementSource,
 } from "@/lib/web-audio-equalizer";
+import { isNativeCallActive } from "@/lib/native-playback";
 
 export type NextTrackInfo = {
   id: string;
@@ -235,6 +236,8 @@ export function useAudioPlayer(options: {
 
   /** True when playback should auto-start as soon as a stream is ready. */
   const wantPlayRef = useRef(false);
+  /** Timestamp until which queued HTML5 `pause` events come from our own source switch. */
+  const suppressExternalPauseUntilRef = useRef<number>(0);
   /** Object URLs created for offline blobs. */
   const objectUrlRef = useRef<string | null>(null);
   /** Pending seek target queued while audio metadata is loading */
@@ -605,6 +608,7 @@ export function useAudioPlayer(options: {
         detectStreamSource(url);
       }, 1500);
 
+      suppressExternalPauseUntilRef.current = Date.now() + 350;
       try {
         audio.pause();
       } catch {}
@@ -749,7 +753,7 @@ export function useAudioPlayer(options: {
       reconnectTimerRef.current = null;
     }
     const trackId = currentTrackIdRef.current;
-    if (!trackId || !wantPlayRef.current) return;
+    if (!trackId || !wantPlayRef.current || isNativeCallActive()) return;
 
     const attempts = reconnectAttemptsRef.current;
     if (attempts >= 5) {
@@ -847,6 +851,7 @@ export function useAudioPlayer(options: {
           freshUrl = `${streamUrl(tid)}&_reconnect=${Date.now()}`;
         }
 
+        suppressExternalPauseUntilRef.current = Date.now() + 350;
         a.src = freshUrl;
         a.load();
         const playPromise = a.play();
@@ -897,6 +902,18 @@ export function useAudioPlayer(options: {
     };
 
     const onPlay = () => {
+      // Block Chromium/Android focus-gain or OS media-button auto-resumes during incoming calls
+      // or when the user did not intentionally request playback.
+      if (isNativeCallActive() || !wantPlayRef.current) {
+        try {
+          audio.pause();
+        } catch {}
+        wantPlayRef.current = false;
+        setIsPlaying(false);
+        setIsLoading(false);
+        return;
+      }
+
       audio.muted = false;
       if (audio.volume === 0 && userVolumeRef.current > 0) {
         applySafeVolumeLeveling({ id: currentTrackIdRef.current ?? undefined }, false);
@@ -911,6 +928,15 @@ export function useAudioPlayer(options: {
       applyPendingSeek();
     };
     const onPlaying = () => {
+      if (isNativeCallActive() || !wantPlayRef.current) {
+        try {
+          audio.pause();
+        } catch {}
+        wantPlayRef.current = false;
+        setIsPlaying(false);
+        setIsLoading(false);
+        return;
+      }
       audio.muted = false;
       if (audio.volume === 0 && userVolumeRef.current > 0) {
         applySafeVolumeLeveling({ id: currentTrackIdRef.current ?? undefined }, false);
@@ -923,45 +949,36 @@ export function useAudioPlayer(options: {
       setIsLoading(false);
       applyPendingSeek();
     };
-    const onWaiting = () => {
+    const scheduleStallReconnect = (reason: "waiting" | "stalled") => {
       const session = playbackSessionRef.current;
       const tid = currentTrackIdRef.current;
-      if (wantPlayRef.current) {
-        setIsLoading(true);
-        if (!stalledTimerRef.current) {
-          stalledTimerRef.current = setTimeout(() => {
-            stalledTimerRef.current = null;
-            if (
-              playbackSessionRef.current === session &&
-              currentTrackIdRef.current === tid &&
-              wantPlayRef.current &&
-              (!audio.currentTime || audio.paused)
-            ) {
-              console.warn("[MelodyMap] Stream waiting timeout. Attempting reconnect.");
-              triggerReconnect();
-            }
-          }, 12000);
+      if (!wantPlayRef.current || !tid || isNativeCallActive() || stalledTimerRef.current) {
+        return;
+      }
+      const stallAnchorPos = audio.currentTime || 0;
+      stalledTimerRef.current = setTimeout(() => {
+        stalledTimerRef.current = null;
+        if (
+          playbackSessionRef.current === session &&
+          currentTrackIdRef.current === tid &&
+          wantPlayRef.current &&
+          !isNativeCallActive() &&
+          Math.abs((audio.currentTime || 0) - stallAnchorPos) < 0.25
+        ) {
+          console.warn(`[MelodyMap] Audio stream ${reason} timeout at ${stallAnchorPos.toFixed(1)}s. Attempting reconnect.`);
+          triggerReconnect();
         }
+      }, 8500);
+    };
+    const onWaiting = () => {
+      if (wantPlayRef.current && !isNativeCallActive()) {
+        setIsLoading(true);
+        scheduleStallReconnect("waiting");
       }
     };
     const onStalled = () => {
-      const session = playbackSessionRef.current;
-      const tid = currentTrackIdRef.current;
-      if (wantPlayRef.current && tid) {
-        if (!stalledTimerRef.current) {
-          stalledTimerRef.current = setTimeout(() => {
-            stalledTimerRef.current = null;
-            if (
-              playbackSessionRef.current === session &&
-              currentTrackIdRef.current === tid &&
-              wantPlayRef.current &&
-              audio.paused
-            ) {
-              console.warn("[MelodyMap] Audio stream stalled. Triggering mid-song reconnect.");
-              triggerReconnect();
-            }
-          }, 12000);
-        }
+      if (wantPlayRef.current && !isNativeCallActive()) {
+        scheduleStallReconnect("stalled");
       }
     };
     const onCanPlay = () => {
@@ -974,6 +991,12 @@ export function useAudioPlayer(options: {
       onTime();
     };
     const onPause = () => {
+      // External/system pause (e.g. phone call or focus loss) must clear wantPlayRef
+      // so stale stall/online reconnect timers never restart music behind the user's back.
+      if (!audio.ended && Date.now() >= suppressExternalPauseUntilRef.current) {
+        wantPlayRef.current = false;
+        clearPendingTimers();
+      }
       setIsPlaying(false);
       setIsLoading(false);
     };
@@ -1101,16 +1124,19 @@ export function useAudioPlayer(options: {
           prewarmed ||
           currentDirectUrlRef.current ||
           streamUrl(nextTrack.id, equalizerSettingsRef.current.quality, nextTrack.title, nextTrack.artist);
+        suppressExternalPauseUntilRef.current = Date.now() + 350;
         setAudioElementSource(audio, nextUrl, getRecFlag("webAudioEq"));
         const validSpeed = Number.isFinite(playbackSpeedRef.current) && playbackSpeedRef.current > 0 ? playbackSpeedRef.current : 1;
         audio.playbackRate = validSpeed;
         applySafeVolumeLeveling(nextTrack, true);
         audio.load();
-        const p = audio.play();
-        if (p !== undefined) {
-          p.catch((err) => {
-            console.warn("[BackgroundPlayback] Synchronous next auto-play notice:", err);
-          });
+        if (!isNativeCallActive()) {
+          const p = audio.play();
+          if (p !== undefined) {
+            p.catch((err) => {
+              console.warn("[BackgroundPlayback] Synchronous next auto-play notice:", err);
+            });
+          }
         }
         // Restore WebAudio gain for the new track. The crossfade fade-out ramped
         // mainGain toward 0 over the tail of the previous song, and this
@@ -1246,8 +1272,17 @@ export function useAudioPlayer(options: {
         };
 
         // Android WebView often keeps navigator.onLine === true when offline.
-        // Verify real reachability before starting a 5x reconnect storm or auto-skip cascade.
-        if ((errSnapshot.code === 2 || errSnapshot.code === 4) && !srcSnapshot.startsWith("blob:")) {
+        // Verify real reachability before starting a reconnect/skip cascade at track start,
+        // while allowing mid-song transient network drops (pos > 2s) at least one reconnect attempt.
+        const isMidSongTransientDrop =
+          errSnapshot.code === 2 &&
+          lastValidPositionRef.current > 2 &&
+          reconnectAttemptsRef.current === 0;
+        if (
+          (errSnapshot.code === 2 || errSnapshot.code === 4) &&
+          !srcSnapshot.startsWith("blob:") &&
+          !isMidSongTransientDrop
+        ) {
           void probeLikelyOffline().then((reallyOffline) => {
             if (playbackSessionRef.current !== sessionSnapshot || currentTrackIdRef.current !== activeId) {
               return;
@@ -1590,6 +1625,12 @@ export function useAudioPlayer(options: {
   );
 
   const play = useCallback(() => {
+    if (isNativeCallActive()) {
+      wantPlayRef.current = false;
+      setIsPlaying(false);
+      setIsLoading(false);
+      return;
+    }
     wantPlayRef.current = true;
     initWebAudio();
     if (getRecFlag("webAudioEq") && audioCtxRef.current && audioCtxRef.current.state === "suspended") {

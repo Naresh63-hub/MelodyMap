@@ -2,6 +2,7 @@ package com.melodymap.music;
 
 import android.content.Context;
 import android.content.Intent;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.PowerManager;
@@ -24,9 +25,36 @@ public class PlaybackBridge {
         this.activity = activity;
     }
 
+    /**
+     * Returns true when Android is currently ringing or in an active phone/VoIP call.
+     * Used by the web player to block automatic playback starts during incoming calls.
+     */
+    @JavascriptInterface
+    public boolean isCallActive() {
+        return isCallAudioMode(activity);
+    }
+
+    public static boolean isCallAudioMode(Context context) {
+        if (context == null) return false;
+        try {
+            AudioManager am = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return false;
+            int mode = am.getMode();
+            return mode == AudioManager.MODE_RINGTONE
+                    || mode == AudioManager.MODE_IN_CALL
+                    || mode == AudioManager.MODE_IN_COMMUNICATION;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     /** User pressed play (or a track auto-advanced while playing). */
     @JavascriptInterface
     public void onPlay(String payloadJson) {
+        if (isCallAudioMode(activity)) {
+            onPause(payloadJson);
+            return;
+        }
         Intent intent = new Intent(activity, MediaPlaybackService.class);
         intent.setAction(MediaPlaybackService.ACTION_PLAY);
         intent.putExtra(MediaPlaybackService.EXTRA_PAYLOAD, payloadJson == null ? "" : payloadJson);

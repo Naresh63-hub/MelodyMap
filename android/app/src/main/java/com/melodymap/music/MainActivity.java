@@ -127,6 +127,9 @@ public class MainActivity extends BridgeActivity {
      */
     public boolean dispatchMediaCommand(String command) {
         if (command == null || command.isEmpty()) return false;
+        if ("play".equals(command) && PlaybackBridge.isCallAudioMode(this)) {
+            return false;
+        }
         final WebView webView = getBridge() != null ? getBridge().getWebView() : null;
         if (webView == null) return false;
         runOnUiThread(() -> {

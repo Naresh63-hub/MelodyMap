@@ -83,6 +83,9 @@ public class MediaPlaybackService extends Service {
     private AudioFocusRequest audioFocusRequest;
     private AudioManager.OnAudioFocusChangeListener focusChangeListener;
     private BroadcastReceiver noisyReceiver;
+    private AudioManager.OnModeChangedListener modeChangedListener;
+    private volatile long callEndedAtElapsedMs = 0L;
+    private static final long CALL_END_AUTOPLAY_GUARD_MS = 3000L;
     private final Handler graceStopHandler = new Handler(Looper.getMainLooper());
     private final Runnable graceStopRunnable = this::graceStopIfStillPaused;
 
@@ -114,6 +117,7 @@ public class MediaPlaybackService extends Service {
         createNotificationChannel();
         ensureMediaSession();
         registerNoisyReceiver();
+        registerCallModeListener();
     }
 
     @Override
@@ -137,6 +141,10 @@ public class MediaPlaybackService extends Service {
                 stopForegroundService();
                 return START_NOT_STICKY;
             case ACTION_PLAY:
+                if (isCallOrCooldownGuardActive()) {
+                    handlePause();
+                    break;
+                }
                 if (intent == null || !intent.hasExtra(EXTRA_PAYLOAD)) {
                     dispatchMediaCommand("play");
                 }
@@ -276,6 +284,9 @@ public class MediaPlaybackService extends Service {
             mediaSession.setCallback(new MediaSessionCompat.Callback() {
                 @Override
                 public void onPlay() {
+                    if (isCallOrCooldownGuardActive()) {
+                        return;
+                    }
                     dispatchMediaCommand("play");
                 }
 
@@ -527,6 +538,46 @@ public class MediaPlaybackService extends Service {
     // Chromium WebView (CapacitorWebView) manages its own native AudioFocus on STREAM_MUSIC.
     // Handling focus here caused duplicate intra-process focus collisions and premature pauses.
 
+    private boolean isCallOrCooldownGuardActive() {
+        if (PlaybackBridge.isCallAudioMode(this)) {
+            return true;
+        }
+        return callEndedAtElapsedMs > 0
+                && (SystemClock.elapsedRealtime() - callEndedAtElapsedMs) < CALL_END_AUTOPLAY_GUARD_MS;
+    }
+
+    private void registerCallModeListener() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return;
+        try {
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (am == null || modeChangedListener != null) return;
+            modeChangedListener = mode -> {
+                if (mode == AudioManager.MODE_RINGTONE
+                        || mode == AudioManager.MODE_IN_CALL
+                        || mode == AudioManager.MODE_IN_COMMUNICATION) {
+                    if (isJsPlaying) {
+                        dispatchMediaCommand("pause");
+                        handlePause();
+                    }
+                } else if (mode == AudioManager.MODE_NORMAL) {
+                    callEndedAtElapsedMs = SystemClock.elapsedRealtime();
+                }
+            };
+            am.addOnModeChangedListener(getMainExecutor(), modeChangedListener);
+        } catch (Exception ignored) {}
+    }
+
+    private void unregisterCallModeListener() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return;
+        try {
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (am != null && modeChangedListener != null) {
+                am.removeOnModeChangedListener(modeChangedListener);
+                modeChangedListener = null;
+            }
+        } catch (Exception ignored) {}
+    }
+
     private void abandonAudioFocus() {
         // Safe no-op: Chromium owns the underlying AudioTrack focus.
     }
@@ -606,6 +657,7 @@ public class MediaPlaybackService extends Service {
         releaseLocks();
         abandonAudioFocus();
         unregisterNoisyReceiver();
+        unregisterCallModeListener();
         if (mediaSession != null) {
             try {
                 mediaSession.setActive(false);

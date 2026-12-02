@@ -41,6 +41,7 @@ interface AndroidPlaybackBridge {
   onPosition?: (positionSeconds: number) => void;
   onLiked?: (liked: boolean) => void;
   requestIgnoreBatteryOptimizations?: () => void;
+  isCallActive?: () => boolean;
 }
 
 declare global {
@@ -138,6 +139,16 @@ export function notifyPlaybackState(
     }
   } catch (err) {
     console.warn("[NativePlayback] bridge call failed:", err);
+  }
+}
+
+/** True when the Android device reports an incoming call ringtone or active voice/VoIP call. */
+export function isNativeCallActive(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return Boolean(window.AndroidPlayback?.isCallActive?.());
+  } catch {
+    return false;
   }
 }
 

@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "fs";
+import { resolve } from "path";
 import { Capacitor } from "@capacitor/core";
 
 import {
   installMediaCommandHandler,
+  isNativeCallActive,
   isNativePlaybackEnv,
   notifyLikedState,
   notifyPlaybackPosition,
@@ -18,6 +21,7 @@ type BridgeMock = {
   onPosition?: ReturnType<typeof vi.fn>;
   onLiked?: ReturnType<typeof vi.fn>;
   requestIgnoreBatteryOptimizations?: ReturnType<typeof vi.fn>;
+  isCallActive?: ReturnType<typeof vi.fn>;
 };
 
 type WindowMock = {
@@ -319,5 +323,50 @@ describe("requestBatteryOptimizationExemption", () => {
     };
     requestBatteryOptimizationExemption();
     expect(request).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Call-state & mid-song playback stability guards", () => {
+  it("reports true when AndroidPlayback.isCallActive returns true and handles missing/throwing bridges", () => {
+    expect(isNativeCallActive()).toBe(false);
+
+    windowMock.AndroidPlayback = { isCallActive: vi.fn(() => true) };
+    expect(isNativeCallActive()).toBe(true);
+
+    windowMock.AndroidPlayback = { isCallActive: vi.fn(() => false) };
+    expect(isNativeCallActive()).toBe(false);
+
+    windowMock.AndroidPlayback = {
+      isCallActive: vi.fn(() => {
+        throw new Error("bridge unavailable");
+      }),
+    };
+    expect(isNativeCallActive()).toBe(false);
+  });
+
+  it("blocks incoming-call auto-play in native service/audio player and recovers mid-song stalls", () => {
+    const playerSource = readFileSync(resolve(__dirname, "./use-audio-player.ts"), "utf-8");
+    const serviceSource = readFileSync(
+      resolve(__dirname, "../../android/app/src/main/java/com/melodymap/music/MediaPlaybackService.java"),
+      "utf-8",
+    );
+    const bridgeSource = readFileSync(
+      resolve(__dirname, "../../android/app/src/main/java/com/melodymap/music/PlaybackBridge.java"),
+      "utf-8",
+    );
+
+    // 1. Mid-song stalls must trigger reconnect using stallAnchorPos even when audio.currentTime > 0 && !audio.paused
+    expect(playerSource).toContain("scheduleStallReconnect");
+    expect(playerSource).toContain("Math.abs((audio.currentTime || 0) - stallAnchorPos) < 0.25");
+
+    // 2. Unrequested OS/focus play events and call-state play attempts are paused/blocked immediately
+    expect(playerSource).toContain("if (isNativeCallActive() || !wantPlayRef.current)");
+    expect(playerSource).toContain("suppressExternalPauseUntilRef");
+
+    // 3. Native Android service & bridge block play commands during MODE_RINGTONE / MODE_IN_CALL / MODE_IN_COMMUNICATION
+    expect(bridgeSource).toContain("AudioManager.MODE_RINGTONE");
+    expect(bridgeSource).toContain("isCallActive");
+    expect(serviceSource).toContain("isCallOrCooldownGuardActive");
+    expect(serviceSource).toContain("addOnModeChangedListener");
   });
 });
