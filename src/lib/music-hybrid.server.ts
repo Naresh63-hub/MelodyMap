@@ -11,7 +11,7 @@
  */
 
 import type { Track, SearchFilter } from "./music.server";
-import { isOriginalSong } from "./track-filters";
+import { isOriginalSong, isSearchTrackAcceptable } from "./track-filters";
 
 export type HybridTrack = Track;
 
@@ -20,9 +20,62 @@ export type HybridSearchResult = {
   continuation?: string | undefined;
 };
 
+const VARIANT_INTENT_REGEX =
+  /\b(remix|remixed|lofi|lo-fi|unplugged|acoustic|cover|karaoke|instrumental|slowed|reverb|reprise|female|male|bgm|theme|live|mashup)\b/i;
+
+const SEARCH_NOISE_REGEX =
+  /\b(full\s+song|video\s+song|audio\s+song|song\s+with\s+lyrics|with\s+lyrics|lyrics|lyrical|official\s+audio|official\s+video|mp3|4k|hd|songs?|by)\b/gi;
+
+/** Strip brackets, quotes, and filler search terms like "lyrics" / "full song". */
+export function simplifySearchQuery(query: string): string {
+  return query
+    .replace(/[([]((?:(?![()\]]).)*)[)\]]/g, " ")
+    .replace(/["']/g, " ")
+    .replace(SEARCH_NOISE_REGEX, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function appendUniqueTracks(target: Track[], incoming: Track[], seenIds: Set<string>, limit: number) {
+  for (const track of incoming) {
+    if (!track?.id || seenIds.has(track.id)) continue;
+    if (!isSearchTrackAcceptable(track)) continue;
+    seenIds.add(track.id);
+    target.push(track);
+    if (target.length >= limit) break;
+  }
+}
+
+function rankSearchTracks(tracks: Track[], query: string): Track[] {
+  const qLower = query.toLowerCase().trim();
+  const wantsVariant = VARIANT_INTENT_REGEX.test(qLower);
+
+  return tracks
+    .map((track, index) => {
+      const titleLower = (track.title || "").toLowerCase();
+      const artistLower = (track.artist || "").toLowerCase();
+      const albumLower = (track.album || "").toLowerCase();
+      let score = 0;
+
+      if (titleLower === qLower) score += 100;
+      else if (titleLower.startsWith(qLower)) score += 60;
+      else if (titleLower.includes(qLower)) score += 35;
+      else if (albumLower.includes(qLower) || artistLower.includes(qLower)) score += 20;
+
+      // Keep pure originals ahead of remixes/lofi/covers/compilations unless the query asks for them
+      if (!wantsVariant && isOriginalSong(track)) {
+        score += 25;
+      }
+
+      return { track, score, index };
+    })
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .map((entry) => entry.track);
+}
+
 /**
- * Search with Saavn primary, multi-provider fallback.
- * Strictly guarantees only original songs (no remixes, covers, or mixes).
+ * Search with Saavn primary (songs + simplified retry + album/artist/playlist
+ * expansion), and directly-playable multi-provider fallback (Audius/Jamendo/Archive).
  */
 export async function searchHybrid(
   query: string,
@@ -36,46 +89,83 @@ export async function searchHybrid(
   if (!cleanQ) return { tracks: [] };
 
   const currentPage = page ?? (continuation ? Number(continuation) || 1 : 1);
+  const collected: Track[] = [];
+  const seenIds = new Set<string>();
 
-  // JioSaavn Pure Original Music Strategy:
   try {
-    const { searchSaavn } = await import("./providers/saavn");
-    let saavnRes = await searchSaavn(cleanQ, { limit, page: currentPage });
-    let originalTracks = saavnRes.filter(isOriginalSong);
-    if (originalTracks.length > 0) {
-      // Calculate next page continuation for infinite scrolling / load more
-      const pageAdvance = limit >= 45 && currentPage === 1 ? 2 : 1;
-      const nextPage = currentPage + pageAdvance;
-      return {
-        tracks: originalTracks as HybridTrack[],
-        continuation: originalTracks.length >= 8 ? String(nextPage) : undefined,
-      };
+    const { searchSaavn, searchSaavnCollections } = await import("./providers/saavn");
+    const isCollectionFilter =
+      filter === "artists" || filter === "albums" || filter === "playlists";
+
+    if (isCollectionFilter && currentPage === 1) {
+      const [collectionTracks, directTracks] = await Promise.all([
+        searchSaavnCollections(cleanQ, filter, limit).catch(() => []),
+        searchSaavn(cleanQ, { limit, page: currentPage, includeVariants: true }).catch(() => []),
+      ]);
+      appendUniqueTracks(collected, collectionTracks as Track[], seenIds, limit);
+      appendUniqueTracks(collected, directTracks as Track[], seenIds, limit);
+    } else {
+      const saavnRes = await searchSaavn(cleanQ, {
+        limit,
+        page: currentPage,
+        includeVariants: true,
+      });
+      appendUniqueTracks(collected, saavnRes as Track[], seenIds, limit);
     }
 
-    // Smart query simplification retry: e.g. "Song (From Movie)" -> "Song Movie"
-    const simplified = cleanQ
-      .replace(/[([]((?:(?![()\]]).)*)[)\]]/g, " ")
-      .replace(/["']/g, " ")
-      .replace(/\s+/g, " ")
-      .trim();
+    // Sparse-result recovery on page 1: expand simplified query + album tracks
+    if (currentPage === 1 && collected.length < 5) {
+      const simplified = simplifySearchQuery(cleanQ);
+      const tasks: Promise<Track[]>[] = [];
 
-    if (simplified && simplified.toLowerCase() !== cleanQ.toLowerCase()) {
-      saavnRes = await searchSaavn(simplified, { limit, page: currentPage });
-      originalTracks = saavnRes.filter(isOriginalSong);
-      if (originalTracks.length > 0) {
-        const pageAdvance = limit >= 45 && currentPage === 1 ? 2 : 1;
-        const nextPage = currentPage + pageAdvance;
-        return {
-          tracks: originalTracks as HybridTrack[],
-          continuation: originalTracks.length >= 8 ? String(nextPage) : undefined,
-        };
+      if (simplified && simplified.toLowerCase() !== cleanQ.toLowerCase()) {
+        tasks.push(
+          searchSaavn(simplified, { limit, page: currentPage, includeVariants: true }) as Promise<Track[]>,
+        );
+      }
+      if (!isCollectionFilter) {
+        tasks.push(searchSaavnCollections(cleanQ, "albums", Math.min(limit, 25)) as Promise<Track[]>);
+      }
+
+      if (tasks.length > 0) {
+        const extraBatches = await Promise.allSettled(tasks);
+        for (const batch of extraBatches) {
+          if (batch.status === "fulfilled") {
+            appendUniqueTracks(collected, batch.value, seenIds, limit);
+          }
+        }
       }
     }
   } catch (err) {
     console.warn("[MelodyMap] Saavn primary search notice:", err);
   }
 
-  return { tracks: [] };
+  // Fallback to directly playable open catalogs (Audius, Jamendo, Internet Archive)
+  // when JioSaavn has no match or fails
+  if (collected.length === 0 && currentPage === 1) {
+    try {
+      const { searchMultiProvider } = await import("./providers/multi-search");
+      const multiRes = await searchMultiProvider(cleanQ, { limit });
+      const playableFallback = multiRes.tracks.filter(
+        (t) => t.playable && Boolean(t.playbackSource?.url) && isSearchTrackAcceptable(t),
+      );
+      appendUniqueTracks(collected, playableFallback as Track[], seenIds, limit);
+    } catch (err) {
+      console.warn("[MelodyMap] Multi-provider fallback search notice:", err);
+    }
+  }
+
+  if (collected.length === 0) {
+    return { tracks: [] };
+  }
+
+  const ranked = rankSearchTracks(collected, cleanQ).slice(0, limit);
+  const pageAdvance = limit >= 45 && currentPage === 1 ? 2 : 1;
+  const nextPage = currentPage + pageAdvance;
+  return {
+    tracks: ranked,
+    continuation: ranked.length >= 8 ? String(nextPage) : undefined,
+  };
 }
 
 /**

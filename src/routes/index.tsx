@@ -3,6 +3,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import {
   Compass,
+  Download,
   Loader2,
   Menu,
   Music2,
@@ -82,6 +83,7 @@ import { AccountSheet } from "@/components/common/AccountSheet";
 import { AppUpdateModal } from "@/components/music/ui/AppUpdateModal";
 import {
   checkForAppUpdate,
+  compareSemver,
   getCurrentAppVersion,
   type AppRelease,
   CURRENT_APP_VERSION,
@@ -105,6 +107,7 @@ import {
   isOriginalSong,
   isOldEraTrack,
   isLanguageConsistent,
+  filterAndOrderSearchTracks,
   parseDurationSeconds,
   LANGUAGES,
   type Track,
@@ -188,6 +191,15 @@ import {
 import { buildOfflineMix } from "@/lib/offline-mix";
 import { getRecFlag } from "@/lib/rec-flags";
 import { runStartupMigrations } from "@/lib/startup-migration";
+import { TasteNudgeCoachmark } from "@/components/music/ui/TasteNudgeCoachmark";
+import {
+  consumeFirstActionRecommendationTip,
+  evaluateTasteNudge,
+  markTasteNudgeActed,
+  markTasteNudgeDismissed,
+  markTasteNudgeShown,
+  type TasteNudgeTriggerReason,
+} from "@/lib/taste-nudge";
 import { safeStorage } from "@/lib/safe-storage";
 import { GuestSignInPromptModal } from "@/components/music/ui/GuestSignInPromptModal";
 import { ProfilePanel } from "@/components/music/ui/ProfilePanel";
@@ -396,6 +408,7 @@ function MusicApp() {
   const [appVersion, setAppVersion] = useState(CURRENT_APP_VERSION);
   const [updateRelease, setUpdateRelease] = useState<AppRelease | null>(null);
   const [showUpdateModal, setShowUpdateModal] = useState(false);
+  const [dismissedUpdateBannerVersion, setDismissedUpdateBannerVersion] = useState<string | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [showQueue, setShowQueue] = useState(false);
   const [continuous, setContinuous] = useState(true);
@@ -443,8 +456,14 @@ function MusicApp() {
   const [showJamModal, setShowJamModal] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const sessionStartTimeRef = useRef(Date.now());
+  const hasAutoPromptedFeedbackThisSessionRef = useRef(false);
   const [showFeedbackSheet, setShowFeedbackSheet] = useState(false);
+  const [feedbackManualMode, setFeedbackManualMode] = useState(false);
   const [showWebFeedbackPrompt, setShowWebFeedbackPrompt] = useState(false);
+  const [tasteNudge, setTasteNudge] = useState<{ track: Track; reason: TasteNudgeTriggerReason } | null>(null);
+  const tasteNudgeShownThisSessionRef = useRef(false);
+  const sessionTrackCountsRef = useRef<Map<string, number>>(new Map());
+  const lastRecordedPlayRef = useRef<{ id: string; at: number } | null>(null);
   const [showFloatingMini, setShowFloatingMini] = useState(false);
   const [optionsTrack, setOptionsTrack] = useState<Track | null>(null);
   const [showSleepTimer, setShowSleepTimer] = useState(false);
@@ -532,34 +551,59 @@ function MusicApp() {
     };
   }, [showToast]);
 
-  // Background In-App APK update check (Option B)
+  // Background In-App APK update check (Option B): runs on startup and whenever app returns to foreground
   useEffect(() => {
     let active = true;
+    let appStateHandle: { remove: () => void } | null = null;
+
     void getCurrentAppVersion().then((v) => {
       if (active) setAppVersion(v);
     });
 
-    // Skip update network fetch when offline
-    if (typeof navigator !== "undefined" && navigator.onLine === false) {
-      return () => {
-        active = false;
-      };
-    }
-
-    // Check for published release with verified APK asset after 3.5s delay
-    const timer = setTimeout(() => {
-      if (isDeviceOffline()) return;
+    const triggerBackgroundUpdateCheck = () => {
+      if (!active || isDeviceOffline()) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
       void checkForAppUpdate({ force: false }).then((res) => {
         if (active && res.isUpdateAvailable && res.latestRelease) {
           setUpdateRelease(res.latestRelease);
+          setDismissedUpdateBannerVersion((prev) =>
+            prev === res.latestRelease?.version ? prev : null,
+          );
           setShowUpdateModal(true);
         }
       });
-    }, 3500);
+    };
+
+    const timer = setTimeout(triggerBackgroundUpdateCheck, 1500);
+
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        triggerBackgroundUpdateCheck();
+      }
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibility);
+    }
+
+    if (Capacitor.isNativePlatform()) {
+      App.addListener("appStateChange", ({ isActive }) => {
+        if (isActive) {
+          triggerBackgroundUpdateCheck();
+        }
+      })
+        .then((handle) => {
+          appStateHandle = handle;
+        })
+        .catch(() => {});
+    }
 
     return () => {
       active = false;
       clearTimeout(timer);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibility);
+      }
+      appStateHandle?.remove();
     };
   }, [isDeviceOffline]);
 
@@ -816,7 +860,14 @@ function savePodcastResumePosition(trackId: string, pos: number) {
         markTasteDirty();
       }
 
-      setMessage(`Downloaded "${track.title}" to storage & offline library`);
+      const showRecTip =
+        !isPodcastTrack(track) &&
+        consumeFirstActionRecommendationTip(likes.length + downloadedTracks.length + 1);
+      setMessage(
+        showRecTip
+          ? `Downloaded "${track.title}" — favorites also boost future recommendations!`
+          : `Downloaded "${track.title}" to storage & offline library`,
+      );
     } catch (err) {
       console.warn("[MelodyMap] handleDownload failed:", err);
       setActiveDownloadTrack(null);
@@ -1474,6 +1525,82 @@ function savePodcastResumePosition(trackId: string, pos: number) {
     }
   }, [current, player.isPlaying, player.position, player.duration, getSessionContext]);
 
+  const hasTasteNudgeBlockingOverlay = Boolean(
+    showOnboarding ||
+      guestPromptOpen ||
+      showFullScreen ||
+      showSettings ||
+      showAuthModal ||
+      showFeedbackSheet ||
+      showWebFeedbackPrompt ||
+      showQueue ||
+      showLyrics ||
+      showEqualizer ||
+      showJamModal ||
+      showUpdateModal ||
+      showAccountSheet ||
+      showSleepTimer ||
+      showShortcuts,
+  );
+
+  // Track unique & repeated song plays for Taste Nudge eligibility
+  useEffect(() => {
+    if (!current?.id || !player.isPlaying) return;
+    if (lastRecordedPlayRef.current?.id === current.id) return;
+    const prevCount = sessionTrackCountsRef.current.get(current.id) ?? 0;
+    sessionTrackCountsRef.current.set(current.id, prevCount + 1);
+    lastRecordedPlayRef.current = { id: current.id, at: Date.now() };
+  }, [current?.id, player.isPlaying]);
+
+  // Dismiss coachmark immediately if blocking overlay opens, track changes, or track is saved
+  useEffect(() => {
+    if (!tasteNudge) return;
+    const stillSameTrack = current?.id === tasteNudge.track.id;
+    const alreadySavedBoth =
+      isTrackLiked(tasteNudge.track, likedIds, likes) && downloadedIds.has(tasteNudge.track.id);
+    if (hasTasteNudgeBlockingOverlay || !stillSameTrack || alreadySavedBoth) {
+      setTasteNudge(null);
+    }
+  }, [tasteNudge, hasTasteNudgeBlockingOverlay, current?.id, likedIds, likes, downloadedIds]);
+
+  // Evaluate Option A Taste Nudge eligibility during playback
+  useEffect(() => {
+    if (!current || !player.isPlaying || tasteNudge || tasteNudgeShownThisSessionRef.current) return;
+
+    const decision = evaluateTasteNudge({
+      trackId: current.id,
+      isPodcast: isPodcastTrack(current),
+      isPlaying: player.isPlaying,
+      isTrackLiked: isTrackLiked(current, likedIds, likes),
+      isTrackDownloaded: downloadedIds.has(current.id),
+      positionSeconds: player.position,
+      durationSeconds: player.duration,
+      trackPlayCount: sessionTrackCountsRef.current.get(current.id) ?? 1,
+      sessionTracksPlayed: sessionTrackCountsRef.current.size,
+      likesCount: likes.length,
+      downloadsCount: downloadedTracks.length,
+      shownThisSession: tasteNudgeShownThisSessionRef.current,
+      hasBlockingOverlay: hasTasteNudgeBlockingOverlay,
+    });
+
+    if (decision.shouldShow && decision.reason) {
+      tasteNudgeShownThisSessionRef.current = true;
+      markTasteNudgeShown();
+      setTasteNudge({ track: current, reason: decision.reason });
+    }
+  }, [
+    current,
+    player.isPlaying,
+    player.position,
+    player.duration,
+    tasteNudge,
+    likedIds,
+    likes,
+    downloadedIds,
+    downloadedTracks.length,
+    hasTasteNudgeBlockingOverlay,
+  ]);
+
   // Listen to sleep timer expiry to stop playback and display toast message
   useEffect(() => {
     const unsub = sleepTimerService.onExpire(() => {
@@ -1571,6 +1698,9 @@ function savePodcastResumePosition(trackId: string, pos: number) {
       progressTrackerRef.current.reset(track.id);
       currentRef.current = track;
       autoDjPageRef.current = 1;
+      const prevPlayCount = sessionTrackCountsRef.current.get(track.id) ?? 0;
+      sessionTrackCountsRef.current.set(track.id, prevPlayCount + 1);
+      lastRecordedPlayRef.current = { id: track.id, at: Date.now() };
 
       // 2. Set up queue of independent tracks
       if (surroundingQueue && surroundingQueue.length > 0) {
@@ -4124,16 +4254,12 @@ function savePodcastResumePosition(trackId: string, pos: number) {
         if (res.error) setMessage(res.error);
         if (res.tracks) {
           const raw = res.tracks as Track[];
-          let filtered = t === "songs" ? raw.filter(isOriginalSong) : raw.filter(isPodcastTrack);
-          if (t === "songs" && settings.languages && settings.languages.length > 0 && !isArtistSearch) {
-            const queryHasExplicitLang = LANGUAGES.some((l) => queryLower.includes(l.toLowerCase()));
-            if (!queryHasExplicitLang) {
-              const consistent = filtered.filter((track) => isLanguageConsistent(track, settings.languages));
-              if (consistent.length > 0) {
-                filtered = consistent;
-              }
-            }
-          }
+          const filtered = filterAndOrderSearchTracks(raw, {
+            type: t,
+            query: q,
+            languages: settings.languages,
+            isArtistSearch,
+          });
           tagTrackSource(filtered, t === "podcasts" ? "podcasts" : "search");
           setResults(
             dedupeTracks(filtered, {
@@ -4215,17 +4341,13 @@ function savePodcastResumePosition(trackId: string, pos: number) {
       if (res.tracks && res.tracks.length > 0) {
         searchPageRef.current = nextPage;
         const raw = res.tracks as Track[];
-        let incoming = tab === "podcasts" ? raw.filter(isPodcastTrack) : raw.filter(isOriginalSong);
-        if (settings.languages && settings.languages.length > 0 && !isArtistSearch) {
-          const queryHasExplicitLang = LANGUAGES.some((l) => queryLower.includes(l.toLowerCase()));
-          if (!queryHasExplicitLang) {
-            const consistent = incoming.filter((track) => isLanguageConsistent(track, settings.languages));
-            if (consistent.length > 0) {
-              incoming = consistent;
-            }
-          }
-        }
-        tagTrackSource(incoming, "search");
+        const incoming = filterAndOrderSearchTracks(raw, {
+          type: tab === "podcasts" ? "podcasts" : "songs",
+          query: query.trim(),
+          languages: settings.languages,
+          isArtistSearch,
+        });
+        tagTrackSource(incoming, tab === "podcasts" ? "podcasts" : "search");
         setResults((prev) =>
           dedupeTracks([...prev, ...incoming], {
             likedIds: likedIdsRef.current,
@@ -4403,6 +4525,7 @@ function savePodcastResumePosition(trackId: string, pos: number) {
         markTasteDirty();
       }
       if (!wasLiked && !isPodcastTrack(track)) {
+        let openingGuestPrompt = false;
         if (!auth.isCloudAuth) {
           const prompted = safeStorage.getItem("melodymap.guest_like_prompted");
           if (!prompted) {
@@ -4413,7 +4536,14 @@ function savePodcastResumePosition(trackId: string, pos: number) {
                 "Your like is saved locally. Sign in with Google to sync your favorites across devices and keep them safe forever.",
             });
             setGuestPromptOpen(true);
+            openingGuestPrompt = true;
           }
+        }
+        if (
+          !openingGuestPrompt &&
+          consumeFirstActionRecommendationTip(likes.length + downloadedTracks.length + 1)
+        ) {
+          showToast("Liked! MelodyMap will recommend more songs like this.", 3500);
         }
         const ctx = getSessionContext();
         const event = telemetry.logEvent({
@@ -4435,7 +4565,7 @@ function savePodcastResumePosition(trackId: string, pos: number) {
         thompsonSamplingPolicy.recordFeedback(event, ctx);
       }
     },
-    [likedIds, likes, toggleLike, getSessionContext, player.position, player.duration],
+    [likedIds, likes, toggleLike, getSessionContext, player.position, player.duration, downloadedTracks.length, auth.isCloudAuth, showToast],
   );
 
   const handleToggleDislike = useCallback(
@@ -4612,7 +4742,15 @@ function savePodcastResumePosition(trackId: string, pos: number) {
           return;
         }
         const sessionSeconds = Math.round((Date.now() - sessionStartTimeRef.current) / 1000);
-        if (shouldPromptFeedback({ historyCount: history.length, sessionDurationSeconds: sessionSeconds })) {
+        if (
+          shouldPromptFeedback({
+            historyCount: history.length,
+            likesCount: likes.length,
+            downloadsCount: downloadedTracks.length,
+            sessionDurationSeconds: sessionSeconds,
+          })
+        ) {
+          setFeedbackManualMode(false);
           setShowFeedbackSheet(true);
           return;
         }
@@ -4656,26 +4794,35 @@ function savePodcastResumePosition(trackId: string, pos: number) {
     history.length,
   ]);
 
-  // Web/Desktop first-experience non-blocking feedback prompt
+  // Cross-platform modern in-app floating feedback prompt (frequent for new listeners, periodic later)
   useEffect(() => {
-    if (Capacitor.isNativePlatform()) return;
-    if (showWebFeedbackPrompt) return;
+    if (showWebFeedbackPrompt || showFeedbackSheet || tasteNudge) return;
+    if (hasAutoPromptedFeedbackThisSessionRef.current) return;
 
     const checkEligibility = () => {
+      if (hasAutoPromptedFeedbackThisSessionRef.current) return;
       const sessionSeconds = Math.round((Date.now() - sessionStartTimeRef.current) / 1000);
-      if (shouldPromptFeedback({ historyCount: history.length, sessionDurationSeconds: sessionSeconds })) {
+      if (
+        shouldPromptFeedback({
+          historyCount: history.length,
+          likesCount: likes.length,
+          downloadsCount: downloadedTracks.length,
+          sessionDurationSeconds: sessionSeconds,
+        })
+      ) {
+        hasAutoPromptedFeedbackThisSessionRef.current = true;
         setShowWebFeedbackPrompt(true);
       }
     };
 
-    if (history.length >= 1) {
-      const timer = setTimeout(checkEligibility, 2500);
+    if (history.length >= 1 || likes.length >= 1 || downloadedTracks.length >= 1) {
+      const timer = setTimeout(checkEligibility, 3500);
       return () => clearTimeout(timer);
     }
 
     const interval = setInterval(checkEligibility, 15000);
     return () => clearInterval(interval);
-  }, [history.length, showWebFeedbackPrompt]);
+  }, [history.length, likes.length, downloadedTracks.length, showWebFeedbackPrompt, showFeedbackSheet, tasteNudge]);
 
   const onSearch = (event: React.FormEvent) => {
     event.preventDefault();
@@ -6578,6 +6725,10 @@ function savePodcastResumePosition(trackId: string, pos: number) {
           onOpenJam={() => setShowJamModal(true)}
           onOpenSleepTimer={() => setShowSleepTimer(true)}
           onOpenLanguages={() => setTab("languages")}
+          onOpenFeedback={() => {
+            setFeedbackManualMode(true);
+            setShowFeedbackSheet(true);
+          }}
           onOpenInstallApp={handleOpenInstallApp}
           onSignIn={() => {
             setAuthModalMode("signin");
@@ -6658,6 +6809,45 @@ function savePodcastResumePosition(trackId: string, pos: number) {
           }}
         />
 
+        {/* FLOATING UPDATE AVAILABLE POPUP BANNER WHEN USER MINIMIZED MODAL */}
+        {updateRelease &&
+          compareSemver(updateRelease.version, appVersion) > 0 &&
+          !showUpdateModal &&
+          dismissedUpdateBannerVersion !== updateRelease.version && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="fixed bottom-20 sm:bottom-6 right-3 left-3 sm:left-auto sm:w-96 z-40 rounded-2xl border border-primary/40 bg-card/95 backdrop-blur-xl shadow-xl p-3 flex items-center gap-3 animate-fade-in"
+            >
+              <div className="h-9 w-9 rounded-xl bg-primary/15 text-primary flex items-center justify-center shrink-0">
+                <Download className="h-4 w-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-bold text-foreground truncate">
+                  Update v{updateRelease.version} Available
+                </p>
+                <p className="text-[11px] text-muted-foreground truncate">
+                  Tap to download the latest version
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowUpdateModal(true)}
+                className="shrink-0 rounded-xl bg-primary text-primary-foreground px-3 py-1.5 text-xs font-semibold hover:bg-primary/90 active:scale-95 transition-all cursor-pointer"
+              >
+                Download
+              </button>
+              <button
+                type="button"
+                onClick={() => setDismissedUpdateBannerVersion(updateRelease.version)}
+                aria-label="Dismiss update banner"
+                className="shrink-0 p-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-chip transition-colors cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
         {/* IN-APP APK UPDATE MODAL (OPTION B HANDOFF) */}
         <AppUpdateModal
           open={showUpdateModal}
@@ -6666,27 +6856,58 @@ function savePodcastResumePosition(trackId: string, pos: number) {
           currentVersion={appVersion}
         />
 
-        {/* ANDROID FIRST-EXPERIENCE EXIT FEEDBACK BOTTOM SHEET */}
+        {/* FEEDBACK BOTTOM SHEET (ANDROID EXIT FLOW + MANUAL IN-APP TRIGGER) */}
         <FeedbackBottomSheet
           open={showFeedbackSheet}
-          onClose={() => setShowFeedbackSheet(false)}
+          manualMode={feedbackManualMode}
+          onClose={() => {
+            setShowFeedbackSheet(false);
+            setFeedbackManualMode(false);
+          }}
           onExit={() => {
             setShowFeedbackSheet(false);
+            setFeedbackManualMode(false);
             void App.exitApp();
           }}
           userId={auth.userId}
           isGuest={!auth.userId || !auth.isCloudAuth}
         />
 
-        {/* WEB/DESKTOP FIRST-EXPERIENCE NON-BLOCKING FEEDBACK PROMPT */}
-        {showWebFeedbackPrompt && !Capacitor.isNativePlatform() && (
+        {/* MODERN NON-BLOCKING IN-APP FLOATING FEEDBACK PROMPT */}
+        {showWebFeedbackPrompt && !showFeedbackSheet && (
           <WebFeedbackPrompt
             userId={auth.userId}
             isGuest={!auth.userId || !auth.isCloudAuth}
+            isNewListener={history.length <= 5 && likes.length <= 3}
             onDismiss={() => setShowWebFeedbackPrompt(false)}
           />
         )}
       </Suspense>
+
+      {/* OPTION A: FLOATING TASTE NUDGE COACHMARK (Like / Download to tune recommendations) */}
+      {tasteNudge && !hasTasteNudgeBlockingOverlay && (
+        <TasteNudgeCoachmark
+          track={tasteNudge.track}
+          reason={tasteNudge.reason}
+          isLiked={isTrackLiked(tasteNudge.track, likedIds, likes)}
+          isDownloaded={downloadedIds.has(tasteNudge.track.id)}
+          onLike={(t) => {
+            handleToggleLike(t);
+            markTasteNudgeActed();
+            setTasteNudge(null);
+          }}
+          onDownload={(t) => {
+            void handleDownload(t);
+            markTasteNudgeActed();
+            setTasteNudge(null);
+          }}
+          onDismiss={() => {
+            markTasteNudgeDismissed();
+            setTasteNudge(null);
+          }}
+          onAutoHide={() => setTasteNudge(null)}
+        />
+      )}
 
       {/* MOBILE QUEUE BOTTOM SHEET (Top stacking order z-[70] over full-screen player and modals) */}
       {showQueue && (

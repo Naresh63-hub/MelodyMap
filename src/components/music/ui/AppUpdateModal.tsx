@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import { triggerHaptic } from "@/lib/haptics";
 import {
   type AppRelease,
+  compareSemver,
   formatBytes,
   startDownloadAndInstall,
   dismissUpdate,
@@ -50,6 +51,7 @@ export function AppUpdateModal({
 
   // Fallback to latest direct built-in APK if updateInfo is not provided
   const activeRelease = updateInfo || getDirectApkRelease();
+  const hasUpdateAvailable = compareSemver(activeRelease.version, currentVersion) > 0;
 
   useEffect(() => {
     if (open) {
@@ -245,14 +247,27 @@ export function AppUpdateModal({
             </div>
           </div>
 
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-violet-500/10 dark:bg-violet-500/20 text-violet-600 dark:text-violet-300 text-xs font-semibold mt-2">
+          <div
+            className={cn(
+              "inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold mt-2",
+              hasUpdateAvailable
+                ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300"
+                : "bg-violet-500/10 dark:bg-violet-500/20 text-violet-600 dark:text-violet-300",
+            )}
+          >
             <Sparkles className="w-3.5 h-3.5" />
-            <span>Install & Update Hub</span>
+            <span>{hasUpdateAvailable ? "New Update Available" : "Install & Update Hub"}</span>
           </div>
 
           <h2 id="app-update-modal-title" className="text-xl sm:text-2xl font-bold tracking-tight">
-            MelodyMap App & APK
+            {hasUpdateAvailable ? `Download MelodyMap v${activeRelease.version}` : "MelodyMap App & APK"}
           </h2>
+
+          {hasUpdateAvailable && (
+            <p className="text-xs sm:text-sm text-[#635679] dark:text-zinc-300 max-w-sm leading-relaxed">
+              A newer version of MelodyMap is available. Download and install the latest version to get the newest fixes and improvements.
+            </p>
+          )}
 
           {/* Version Pill comparison */}
           <div className="flex items-center gap-2 text-xs font-medium text-[#746A85] dark:text-[#C3A5FF]">
@@ -409,7 +424,11 @@ export function AppUpdateModal({
             >
               <Download className="w-4 h-4" />
               <span>
-                {isNative ? "Install / Update Native APK" : `Download Android APK (${formattedSize})`}
+                {hasUpdateAvailable
+                  ? `Download Latest Version (v${activeRelease.version})`
+                  : isNative
+                    ? "Install / Update Native APK"
+                    : `Download Android APK (${formattedSize})`}
               </span>
             </button>
 
@@ -445,7 +464,7 @@ export function AppUpdateModal({
               onClick={handleDismissLater}
               className="w-full py-2 px-4 rounded-2xl text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer text-center mt-1"
             >
-              Close
+              {hasUpdateAvailable ? "Remind Me Later" : "Close"}
             </button>
           </div>
         )}

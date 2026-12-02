@@ -53,7 +53,7 @@ const GITHUB_RELEASES_API = `https://api.github.com/repos/${GITHUB_REPO}/release
 
 const STORAGE_KEY_DISMISSED = "melodymap_dismissed_update_v1";
 const STORAGE_KEY_LAST_CHECK = "melodymap_last_update_check_ts";
-const BACKGROUND_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000; // 4 hours
+const BACKGROUND_CHECK_INTERVAL_MS = 30 * 60 * 1000; // 30 minutes remote check throttle
 const DISMISSAL_SNOOZE_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 export interface ReleaseAsset {
@@ -238,20 +238,43 @@ export async function fetchLatestApkRelease(): Promise<AppRelease | null> {
   }
 }
 
+function isVersionDismissed(version: string): boolean {
+  const dismissedRaw = safeStorage.getItem(STORAGE_KEY_DISMISSED);
+  if (!dismissedRaw) return false;
+  try {
+    const dismissed = JSON.parse(dismissedRaw) as { version: string; time: number };
+    return (
+      dismissed.version === version &&
+      Date.now() - dismissed.time < DISMISSAL_SNOOZE_MS
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Checks if a newer release with an APK asset is available.
  * 
- * @param options.force - If true, bypasses 24h snooze and 4h check throttle (used when manually checking in Settings)
+ * @param options.force - If true, bypasses 24h snooze and 30m remote check throttle (used when manually checking in Settings)
  */
 export async function checkForAppUpdate(options: { force?: boolean } = {}): Promise<CheckUpdateResult> {
   const currentVersion = await getCurrentAppVersion();
+  const directRelease = getDirectApkRelease();
 
-  // If running in background and recently checked, return cached negative result
+  // If running in background and recently fetched GitHub releases, still compare the live
+  // direct APK release against the installed app version without waiting 30 minutes.
   if (!options.force) {
     const lastCheckStr = safeStorage.getItem(STORAGE_KEY_LAST_CHECK);
     const lastCheck = lastCheckStr ? parseInt(lastCheckStr, 10) : 0;
     if (Date.now() - lastCheck < BACKGROUND_CHECK_INTERVAL_MS) {
-      return { isUpdateAvailable: false, currentVersion, latestRelease: null };
+      const hasDirectUpdate =
+        compareSemver(directRelease.version, currentVersion) > 0 &&
+        !isVersionDismissed(directRelease.version);
+      return {
+        isUpdateAvailable: hasDirectUpdate,
+        currentVersion,
+        latestRelease: hasDirectUpdate ? directRelease : null,
+      };
     }
   }
 
@@ -272,7 +295,6 @@ export async function checkForAppUpdate(options: { force?: boolean } = {}): Prom
       githubRelease = null;
     }
 
-    const directRelease = getDirectApkRelease();
     // Always pick the newest APK between GitHub Releases and the hosted direct APK
     // so an older GitHub Release (e.g. v1.0.7) never hides newer direct APK builds.
     const latestRelease: AppRelease | null =
@@ -287,19 +309,8 @@ export async function checkForAppUpdate(options: { force?: boolean } = {}): Prom
     }
 
     // Check if user dismissed this specific version recently
-    if (!options.force) {
-      const dismissedRaw = safeStorage.getItem(STORAGE_KEY_DISMISSED);
-      if (dismissedRaw) {
-        try {
-          const dismissed = JSON.parse(dismissedRaw) as { version: string; time: number };
-          if (
-            dismissed.version === latestRelease.version &&
-            Date.now() - dismissed.time < DISMISSAL_SNOOZE_MS
-          ) {
-            return { isUpdateAvailable: false, currentVersion, latestRelease: null };
-          }
-        } catch (ignored) {}
-      }
+    if (!options.force && isVersionDismissed(latestRelease.version)) {
+      return { isUpdateAvailable: false, currentVersion, latestRelease: null };
     }
 
     const isNewer = compareSemver(latestRelease.version, currentVersion) > 0;

@@ -237,6 +237,7 @@ import {
   JUNK_MEDIA_KEYWORDS,
   PODCAST_POSITIVE_KEYWORDS,
   isOriginalSong,
+  isSearchTrackAcceptable,
 } from "./track-filters";
 import { cleanTrackDisplayMetadata } from "./track-dedup";
 
@@ -244,6 +245,7 @@ export {
   isMusicTrack,
   isPodcastTrack,
   isOriginalSong,
+  isSearchTrackAcceptable,
   parseDurationSeconds,
   parseDurationSecs,
   NON_MUSIC_KEYWORDS,
@@ -1214,6 +1216,69 @@ export function isLanguageConsistent(
   }
 
   return true;
+}
+
+/**
+ * Filters and orders explicit search results without dropping valid cross-language
+ * matches or movie/devotional/artist tracks that fail strict Home/Radio curation.
+ * Preferred user languages rank first within equivalent query-match relevance tiers.
+ */
+export function filterAndOrderSearchTracks<
+  T extends {
+    id?: string | undefined;
+    source?: string | undefined;
+    title?: string | undefined;
+    artist?: string | undefined;
+    album?: string | undefined;
+    subtitle?: string | undefined;
+    duration?: string | number | undefined;
+    durationSeconds?: number | undefined;
+    languageCode?: string | undefined;
+  },
+>(
+  raw: T[],
+  options: {
+    type: "songs" | "podcasts";
+    query: string;
+    languages?: string[] | undefined;
+    isArtistSearch?: boolean | undefined;
+  },
+): T[] {
+  const { type, query, languages = [], isArtistSearch = false } = options;
+  const filtered =
+    type === "songs" ? raw.filter((t) => isSearchTrackAcceptable(t)) : raw.filter(isPodcastTrack);
+
+  if (type !== "songs" || languages.length === 0 || isArtistSearch) {
+    return filtered;
+  }
+
+  const qLower = query.trim().toLowerCase();
+  const queryHasExplicitLang = LANGUAGES.some((l) => qLower.includes(l.toLowerCase()));
+  if (queryHasExplicitLang) {
+    return filtered;
+  }
+
+  return filtered
+    .map((track, index) => {
+      const titleLower = (track.title || "").trim().toLowerCase();
+      const artistLower = (track.artist || "").toLowerCase();
+      const albumLower = (track.album || "").toLowerCase();
+
+      let relevanceTier = 0;
+      if (qLower && (titleLower === qLower || titleLower.startsWith(`${qLower} (`) || titleLower.startsWith(`${qLower} -`))) {
+        relevanceTier = 2;
+      } else if (
+        qLower &&
+        (titleLower.includes(qLower) || albumLower.includes(qLower) || artistLower.includes(qLower))
+      ) {
+        relevanceTier = 1;
+      }
+
+      const langPriority = isLanguageConsistent(track, languages) ? 1 : 0;
+      return { track, relevanceTier, langPriority, index };
+    })
+    .sort((a, b) => b.relevanceTier - a.relevanceTier || b.langPriority - a.langPriority || a.index - b.index)
+    .map((entry) => entry.track);
 }
 
 /**

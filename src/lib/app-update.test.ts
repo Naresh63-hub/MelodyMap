@@ -411,5 +411,32 @@ describe("In-App Update Engine (app-update.ts)", () => {
       expect(modalSource).toContain("setDownloading(false)");
       expect(modalSource).toContain("installPendingApk");
     });
+
+    it("still detects newer direct APK release inside background throttle window unless dismissed", async () => {
+      setGlobalWindow({
+        AndroidUpdate: {
+          getInstalledVersion: () => "1.3.12",
+        },
+      });
+      safeStorage.setItem("melodymap_last_update_check_ts", String(Date.now()));
+
+      const res = await checkForAppUpdate({ force: false });
+      expect(res.isUpdateAvailable).toBe(true);
+      expect(res.latestRelease?.version).toBe(CURRENT_APP_VERSION);
+
+      dismissUpdate(CURRENT_APP_VERSION);
+      const snoozed = await checkForAppUpdate({ force: false });
+      expect(snoozed.isUpdateAvailable).toBe(false);
+    });
+
+    it("renders explicit update-available popup messaging in AppUpdateModal", () => {
+      const modalSource = readFileSync(
+        resolve(__dirname, "../components/music/ui/AppUpdateModal.tsx"),
+        "utf-8",
+      );
+      expect(modalSource).toContain("New Update Available");
+      expect(modalSource).toContain("Download Latest Version");
+      expect(modalSource).toContain("Remind Me Later");
+    });
   });
 });

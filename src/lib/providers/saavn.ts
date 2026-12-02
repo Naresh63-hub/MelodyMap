@@ -6,7 +6,7 @@
 
 import CryptoJS from "crypto-js";
 import type { UnifiedTrack, ProviderSearchOptions } from "./types";
-import { isOriginalSong } from "../track-filters";
+import { isOriginalSong, isSearchTrackAcceptable } from "../track-filters";
 import { isOldEraTrack } from "../library";
 import { decodeEntities } from "../track-metadata";
 import { cleanAlbumName, cleanMovieName, cleanSongTitle } from "../track-metadata";
@@ -66,7 +66,10 @@ function upgradeArtwork(imgUrl?: string): string {
 /**
  * Maps raw JioSaavn API track object into canonical UnifiedTrack.
  */
-function mapSaavnSongToUnified(raw: any): UnifiedTrack | null {
+function mapSaavnSongToUnified(
+  raw: any,
+  options?: { strictOriginal?: boolean | undefined },
+): UnifiedTrack | null {
   const songId = raw.id;
   if (!songId) return null;
 
@@ -83,9 +86,15 @@ function mapSaavnSongToUnified(raw: any): UnifiedTrack | null {
   const artist =
     artists.length > 0 ? artists.join(", ") : cleanHtmlEntities(raw.subtitle || raw.more_info?.music || "Unknown Artist");
 
-  // Strict check on raw title, cleaned title, and album before processing
-  if (!isOriginalSong({ title: rawTitle, artist, album: rawAlbum })) return null;
-  if (!isOriginalSong({ title, artist, album: movie || rawAlbum })) return null;
+  const strictOriginal = options?.strictOriginal !== false;
+  if (strictOriginal) {
+    // Strict check on raw title, cleaned title, and album before processing (feeds & radio)
+    if (!isOriginalSong({ title: rawTitle, artist, album: rawAlbum })) return null;
+    if (!isOriginalSong({ title, artist, album: movie || rawAlbum })) return null;
+  } else {
+    if (!isSearchTrackAcceptable({ title: rawTitle, artist, album: rawAlbum })) return null;
+    if (!isSearchTrackAcceptable({ title, artist, album: movie || rawAlbum })) return null;
+  }
 
   const durationSeconds = Number(raw.more_info?.duration || raw.duration) || 0;
   const artwork = upgradeArtwork(raw.image);
@@ -179,9 +188,13 @@ export async function searchSaavn(
 
     const tracks: UnifiedTrack[] = [];
     const seenIds = new Set<string>();
+    const includeVariants = Boolean(options.includeVariants);
     for (const raw of rawResults) {
-      const unified = mapSaavnSongToUnified(raw);
-      if (unified && unified.playbackSource && isOriginalSong(unified)) {
+      const unified = mapSaavnSongToUnified(raw, { strictOriginal: !includeVariants });
+      const passesFilter = includeVariants
+        ? Boolean(unified && isSearchTrackAcceptable(unified))
+        : Boolean(unified && unified.playbackSource && isOriginalSong(unified));
+      if (unified && passesFilter) {
         if (!seenIds.has(unified.id)) {
           seenIds.add(unified.id);
           tracks.push(unified);
@@ -193,6 +206,111 @@ export async function searchSaavn(
     console.warn(`[Saavn] Search failed for query "${query}":`, err);
     return [];
   }
+}
+
+const SAAVN_HEADERS = {
+  "User-Agent":
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+  Accept: "application/json",
+  Referer: "https://www.jiosaavn.com/",
+};
+
+async function fetchSaavnJson(url: string, timeoutMs = 8000): Promise<any> {
+  try {
+    const res = await fetch(url, {
+      headers: SAAVN_HEADERS,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok || typeof res.json !== "function") return null;
+    return await res.json().catch(() => null);
+  } catch {
+    return null;
+  }
+}
+
+type CollectionFilterConfig = {
+  searchCall: string;
+  detailsCall: string;
+  idParam: string;
+  extraDetailParams?: string;
+  listKey: "topSongs" | "list";
+  getId: (entry: any) => unknown;
+};
+
+const COLLECTION_CONFIG_BY_FILTER: Record<
+  "artists" | "playlists" | "albums",
+  CollectionFilterConfig
+> = {
+  artists: {
+    searchCall: "search.getArtistResults",
+    detailsCall: "artist.getArtistPageDetails",
+    idParam: "artistId",
+    extraDetailParams: "&n_song=25&page=0&sort_order=desc&category=popularity",
+    listKey: "topSongs",
+    getId: (entry) => entry?.artistid || entry?.id,
+  },
+  playlists: {
+    searchCall: "search.getPlaylistResults",
+    detailsCall: "playlist.getDetails",
+    idParam: "listid",
+    listKey: "list",
+    getId: (entry) => entry?.id,
+  },
+  albums: {
+    searchCall: "search.getAlbumResults",
+    detailsCall: "content.getAlbumDetails",
+    idParam: "albumid",
+    listKey: "list",
+    getId: (entry) => entry?.id,
+  },
+};
+
+/**
+ * Expands JioSaavn search across Album, Artist, or Playlist endpoints so
+ * queries for movie albums, singers, or curated playlists don't miss songs
+ * omitted by generic song search.
+ */
+export async function searchSaavnCollections(
+  query: string,
+  filter: "all" | "songs" | "artists" | "albums" | "playlists" = "all",
+  limit = 30,
+): Promise<UnifiedTrack[]> {
+  const clean = query.trim();
+  if (!clean) return [];
+
+  const mode: "artists" | "playlists" | "albums" =
+    filter === "artists" || filter === "playlists" ? filter : "albums";
+  const cfg = COLLECTION_CONFIG_BY_FILTER[mode];
+
+  const searchData = await fetchSaavnJson(
+    `https://www.jiosaavn.com/api.php?__call=${cfg.searchCall}&_format=json&_marker=0&api_version=4&ctx=web6dot0&q=${encodeURIComponent(clean)}&p=1&n=3`,
+  );
+  const items: any[] = Array.isArray(searchData?.results) ? searchData.results : [];
+  const detailsList = await Promise.all(
+    items.slice(0, 2).map((item) => {
+      const id = cfg.getId(item);
+      return id
+        ? fetchSaavnJson(
+            `https://www.jiosaavn.com/api.php?__call=${cfg.detailsCall}&_format=json&_marker=0&api_version=4&ctx=web6dot0&${cfg.idParam}=${encodeURIComponent(String(id))}${cfg.extraDetailParams ?? ""}`,
+          )
+        : Promise.resolve(null);
+    }),
+  );
+
+  const tracks: UnifiedTrack[] = [];
+  const seenIds = new Set<string>();
+  for (const det of detailsList) {
+    const songs = Array.isArray(det?.[cfg.listKey]) ? det[cfg.listKey] : [];
+    for (const raw of songs) {
+      const unified = mapSaavnSongToUnified(raw, { strictOriginal: false });
+      if (unified && isSearchTrackAcceptable(unified) && !seenIds.has(unified.id)) {
+        seenIds.add(unified.id);
+        tracks.push(unified);
+        if (tracks.length >= limit) return tracks;
+      }
+    }
+  }
+  return tracks;
 }
 
 /**

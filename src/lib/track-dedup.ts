@@ -151,7 +151,10 @@ export type TrackVersion =
   | "karaoke"
   | "slowed"
   | "female"
-  | "male";
+  | "male"
+  | "sad"
+  | "duet"
+  | "theme";
 
 /**
  * Extracts musical version signature from track title to prevent different
@@ -166,8 +169,11 @@ export function extractTrackVersion(title: string): TrackVersion {
   if (/\b(reprise)\b/i.test(t)) return "reprise";
   if (/\b(instrumental|karaoke|backing\s*track)\b/i.test(t)) return "instrumental";
   if (/\b(slowed|reverb|lofi|lo-fi)\b/i.test(t)) return "slowed";
-  if (/\b(female\s*version|female\s*vocals?)\b/i.test(t)) return "female";
-  if (/\b(male\s*version|male\s*vocals?)\b/i.test(t)) return "male";
+  if (/\b(female\s*version|female\s*vocals?)\b|[-(\[]\s*female\b|\bfemale\s*[)\]]/i.test(t)) return "female";
+  if (/\b(male\s*version|male\s*vocals?)\b|[-(\[]\s*male\b|\bmale\s*[)\]]/i.test(t)) return "male";
+  if (/\b(sad\s*version)\b|[-(\[]\s*sad\b/i.test(t)) return "sad";
+  if (/\b(duet\s*version)\b|[-(\[]\s*duet\b/i.test(t)) return "duet";
+  if (/\b(theme\s*music|bgm)\b/i.test(t)) return "theme";
   return "original";
 }
 
@@ -297,6 +303,23 @@ export function calculateTrackSimilarity(a: TrackLike, b: TrackLike): number {
   const verB = extractTrackVersion(b.title);
   if (verA !== verB) {
     return 0.1;
+  }
+
+  // 2b. Distinct known languages (e.g. Telugu vs Hindi/Kannada dubbed soundtrack) MUST NOT merge
+  const langA = (a as { languageCode?: string }).languageCode?.trim().toLowerCase();
+  const langB = (b as { languageCode?: string }).languageCode?.trim().toLowerCase();
+  if (
+    langA &&
+    langB &&
+    langA !== "unknown" &&
+    langA !== "und" &&
+    langA !== "zxx" &&
+    langB !== "unknown" &&
+    langB !== "und" &&
+    langB !== "zxx" &&
+    langA !== langB
+  ) {
+    return 0.15;
   }
 
   const rawTitleA = a.title || "";

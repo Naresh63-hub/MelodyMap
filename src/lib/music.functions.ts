@@ -8,7 +8,7 @@ import { cleanSongTitle } from "./track-metadata";
 import { resolveAiModelId } from "./ai-gateway.server";
 import { getTemporalContext, MOOD_ENVELOPES } from "./context-engine";
 import { isLanguageConsistent, isOldEraTrack } from "./library";
-import { isOriginalSong } from "./track-filters";
+import { isOriginalSong, isSearchTrackAcceptable } from "./track-filters";
 import { hasPlayableDuration } from "./feed-freshness";
 import {
   getCollaboratorSingersForSinger,
@@ -84,8 +84,8 @@ export const searchTracks = createServerFn({ method: "POST" })
           data.offset,
           data.page,
         );
-        const originalTracks = res.tracks.filter(isOriginalSong);
-        return { tracks: originalTracks, continuation: res.continuation, error: null };
+        const acceptableTracks = res.tracks.filter(isSearchTrackAcceptable);
+        return { tracks: acceptableTracks, continuation: res.continuation, error: null };
       } catch (error) {
         console.error("Search failed:", error);
         return { tracks: [], continuation: undefined, error: "Could not reach the catalog. Try again." };

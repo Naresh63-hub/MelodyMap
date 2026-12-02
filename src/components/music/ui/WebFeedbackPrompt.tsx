@@ -1,16 +1,20 @@
 import { useState } from "react";
 import { Sparkles, Check, X, Send } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { triggerHaptic } from "@/lib/haptics";
 import {
   FEEDBACK_CATEGORIES,
   type FeedbackCategory,
+  getAppPlatform,
   submitAppFeedback,
   markFeedbackDismissed,
+  markFeedbackOptOut,
 } from "@/lib/feedback";
 
 interface WebFeedbackPromptProps {
   userId?: string | null | undefined;
   isGuest?: boolean | undefined;
+  isNewListener?: boolean | undefined;
   onDismiss: () => void;
 }
 
@@ -25,6 +29,7 @@ const RATING_EMOJIS = [
 export function WebFeedbackPrompt({
   userId,
   isGuest = true,
+  isNewListener = false,
   onDismiss,
 }: WebFeedbackPromptProps) {
   const [rating, setRating] = useState<number | null>(null);
@@ -34,6 +39,7 @@ export function WebFeedbackPrompt({
   const [submitted, setSubmitted] = useState(false);
 
   const toggleCategory = (cat: FeedbackCategory) => {
+    triggerHaptic("selection");
     setSelectedCategories((prev) =>
       prev.includes(cat) ? prev.filter((c) => c !== cat) : [...prev, cat]
     );
@@ -42,6 +48,7 @@ export function WebFeedbackPrompt({
   const handleSubmit = async () => {
     if (!rating) return;
     setSubmitting(true);
+    triggerHaptic("selection");
 
     try {
       await submitAppFeedback({
@@ -50,7 +57,7 @@ export function WebFeedbackPrompt({
         comment,
         userId,
         isGuest,
-        platform: "web",
+        platform: getAppPlatform(),
       });
       setSubmitted(true);
       setTimeout(() => {
@@ -64,7 +71,14 @@ export function WebFeedbackPrompt({
   };
 
   const handleDismiss = () => {
+    triggerHaptic("selection");
     markFeedbackDismissed();
+    onDismiss();
+  };
+
+  const handleOptOut = () => {
+    triggerHaptic("selection");
+    markFeedbackOptOut();
     onDismiss();
   };
 
@@ -72,7 +86,7 @@ export function WebFeedbackPrompt({
     <div
       role="region"
       aria-label="Experience Feedback"
-      className="fixed bottom-24 right-4 sm:right-6 z-40 max-w-sm w-[calc(100vw-2rem)] sm:w-96 rounded-2xl border border-[#E9DDFD] dark:border-purple-800/40 bg-white/95 dark:bg-[#160F29]/95 backdrop-blur-xl p-4 shadow-xl shadow-purple-950/10 text-[#1A1033] dark:text-white animate-slide-up pointer-events-auto"
+      className="fixed bottom-24 right-4 sm:right-6 max-lg:bottom-[calc(142px+var(--mm-inset-bottom,0px))] z-40 max-w-sm w-[calc(100vw-2rem)] sm:w-96 rounded-2xl border border-[#E9DDFD] dark:border-purple-800/40 bg-white/95 dark:bg-[#160F29]/95 backdrop-blur-xl p-4 shadow-2xl shadow-purple-950/15 text-[#1A1033] dark:text-white animate-slide-up pointer-events-auto"
     >
       {submitted ? (
         <div className="py-3 flex items-center gap-3">
@@ -86,11 +100,18 @@ export function WebFeedbackPrompt({
         </div>
       ) : (
         <div className="space-y-3">
-          {/* Top Bar with Title and Close */}
+          {/* Top Bar with Title, New Listener Badge, and Close */}
           <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-primary">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Enjoying MelodyMap?</span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 text-xs font-bold text-primary">
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Enjoying MelodyMap?</span>
+              </span>
+              {isNewListener && (
+                <span className="px-2 py-0.5 rounded-full text-[9px] font-semibold uppercase tracking-wider bg-primary/10 text-primary border border-primary/20">
+                  Quick Pulse
+                </span>
+              )}
             </div>
             <button
               type="button"
@@ -103,7 +124,9 @@ export function WebFeedbackPrompt({
           </div>
 
           <p className="text-xs text-[#716A80] dark:text-[#A69ABD]">
-            How is your listening experience so far?
+            {isNewListener
+              ? "How is your first impression of MelodyMap so far?"
+              : "How is your listening experience so far?"}
           </p>
 
           {/* Emoji row */}
@@ -114,12 +137,15 @@ export function WebFeedbackPrompt({
                 <button
                   key={r.score}
                   type="button"
-                  onClick={() => setRating(r.score)}
+                  onClick={() => {
+                    triggerHaptic("selection");
+                    setRating(r.score);
+                  }}
                   title={r.label}
                   className={cn(
                     "flex flex-col items-center gap-0.5 p-1.5 rounded-xl transition-all cursor-pointer flex-1",
                     isSelected
-                      ? "bg-primary/15 border-2 border-primary scale-105"
+                      ? "bg-primary/15 border-2 border-primary scale-105 shadow-xs"
                       : "hover:bg-muted/60 active:scale-95"
                   )}
                 >
@@ -140,10 +166,13 @@ export function WebFeedbackPrompt({
           </div>
 
           {/* Expandable fields once rating is picked */}
-          {rating !== null && (
-            <div className="space-y-2 pt-1 animate-fade-in">
-              <div className="flex flex-wrap gap-1">
-                {FEEDBACK_CATEGORIES.slice(0, 4).map((cat) => {
+          {rating !== null ? (
+            <div className="space-y-2.5 pt-1 animate-fade-in">
+              <p className="text-[11px] font-semibold text-foreground/85">
+                {rating <= 3 ? "What can we improve first? (Optional)" : "What are you loving most? (Optional)"}
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {FEEDBACK_CATEGORIES.slice(0, 6).map((cat) => {
                   const isSelected = selectedCategories.includes(cat);
                   return (
                     <button
@@ -153,7 +182,7 @@ export function WebFeedbackPrompt({
                       className={cn(
                         "px-2.5 py-1 rounded-full text-[11px] font-medium transition-all cursor-pointer",
                         isSelected
-                          ? "bg-primary text-white"
+                          ? "bg-primary text-white shadow-xs"
                           : "bg-chip text-muted-foreground hover:text-foreground border border-hair"
                       )}
                     >
@@ -167,18 +196,27 @@ export function WebFeedbackPrompt({
                 type="text"
                 value={comment}
                 onChange={(e) => setComment(e.target.value)}
-                placeholder="What can we improve? (Optional)"
-                className="w-full rounded-xl bg-card border border-border p-2 text-xs placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                placeholder={rating <= 3 ? "Tell us what felt off..." : "Share a quick thought... (Optional)"}
+                className="w-full rounded-xl bg-card border border-border p-2.5 text-xs placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
               />
 
-              <div className="flex items-center justify-between pt-1">
-                <button
-                  type="button"
-                  onClick={handleDismiss}
-                  className="text-[11px] font-semibold text-muted-foreground hover:text-foreground py-1 px-2 cursor-pointer"
-                >
-                  Maybe later
-                </button>
+              <div className="flex items-center justify-between pt-1 gap-2">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleDismiss}
+                    className="text-[11px] font-semibold text-muted-foreground hover:text-foreground py-1 px-2 cursor-pointer"
+                  >
+                    Maybe later
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleOptOut}
+                    className="text-[10px] text-muted-foreground/70 hover:text-foreground py-1 px-1 cursor-pointer"
+                  >
+                    Don&apos;t ask again
+                  </button>
+                </div>
 
                 <button
                   type="button"
@@ -190,6 +228,23 @@ export function WebFeedbackPrompt({
                   <span>{submitting ? "Sending..." : "Send"}</span>
                 </button>
               </div>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between pt-0.5 text-[10px] text-muted-foreground">
+              <button
+                type="button"
+                onClick={handleDismiss}
+                className="hover:text-foreground font-medium cursor-pointer"
+              >
+                Maybe later
+              </button>
+              <button
+                type="button"
+                onClick={handleOptOut}
+                className="hover:text-foreground/80 cursor-pointer"
+              >
+                Don&apos;t ask again
+              </button>
             </div>
           )}
         </div>

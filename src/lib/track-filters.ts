@@ -171,7 +171,7 @@ export const NON_ORIGINAL_TRACK_REGEX =
   /\b(remix|remixes|remixed|cover|covers|mix|mixes|mixed|mashup|mashups|instrumental|instrumentals|karaoke|acoustic|unplugged|tribute|recreation|recreated|lofi|lo-fi|lo fi|flip|bootleg|rework|reimagined|medley|slowed|reverb|bass boosted|sped up|speed up|club mix|dj mix|dance mix|chill mix|party mix|retro mix|extended mix|radio edit|female version|male version|sad version|duet version|reprise|jhankar|dholki|ringtone|dialogue promo|dialogue|trailer|teaser|bgm|theme music|8d audio|3d audio|trap mix|chipmunk|nightcore|ai version|ai cover|guitar cover|piano cover|flute cover|violin cover|drum cover|dance cover|fan made|fans made)\b/i;
 
 export const NON_ORIGINAL_ARTIST_REGEX =
-  /\b(cover|covers|instrumental|instrumentals|karaoke|tribute|lofi|lo-fi|slowed|reverb|orchestra|jhankar|dj\s|remix|acoustic)\b/i;
+  /\b(cover|covers|instrumental|instrumentals|karaoke|tribute|lofi|lo-fi|slowed|reverb|orchestra|jhankar|dj\s+(?:mix|remixe?s?|mashup|live|set|club)|remix|acoustic)\b/i;
 
 /**
  * Strict filters for cheap local compilations, generic repackaged CDs, and festival holiday tracks.
@@ -254,6 +254,44 @@ export function isOriginalSong(track: {
   if (SPOKEN_AND_PROMO_REGEX.test(title)) return false;
   if (album && SPOKEN_AND_PROMO_REGEX.test(album)) return false;
   if (subtitle && SPOKEN_AND_PROMO_REGEX.test(subtitle)) return false;
+
+  return true;
+}
+
+const SEARCH_JUKEBOX_TITLE_REGEX =
+  /\b(jukebox|audio\s+playlist|full\s+album|non[\s-]?stop\s+(?:songs?|hits?|mix|melodies)|hits\s+collection|songs\s+collection)\b/i;
+
+/**
+ * Permissive music validator for explicit user search results.
+ * Preserves legitimate songs that contain religious/film character terms
+ * ("Oh Sita Hey Rama", "Shiva Shiva Shankara", "Deva Shree Ganesha", "Hanuman Chalisa",
+ * artists like "Sri Krishna" / "Krishna Kanth"), DJ artists ("DJ Snake", "DJ Khaled"),
+ * songs indexed under compilation albums, and official variants ("Unplugged", "Female Version").
+ * Still filters out spoken-word promos, handles, junk media, and multi-song jukeboxes.
+ */
+export function isSearchTrackAcceptable(track: {
+  title?: string | undefined;
+  artist?: string | undefined;
+  album?: string | undefined;
+  subtitle?: string | undefined;
+  duration?: string | number | undefined;
+  durationSeconds?: number | undefined;
+} | null | undefined): boolean {
+  if (!track || !track.title) return false;
+  const title = track.title.trim();
+  if (!title) return false;
+
+  const artist = (track.artist || "").trim();
+  if (artist.startsWith("@")) return false;
+
+  const titleLower = title.toLowerCase();
+  if (JUNK_MEDIA_KEYWORDS.some((kw) => titleLower.includes(kw))) return false;
+  if (SPOKEN_AND_PROMO_REGEX.test(title)) return false;
+  if (SEARCH_JUKEBOX_TITLE_REGEX.test(title)) return false;
+
+  const durInput = track.durationSeconds ?? track.duration;
+  const secs = parseDurationSeconds(durInput);
+  if (secs > 900) return false;
 
   return true;
 }

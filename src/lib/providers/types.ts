@@ -85,4 +85,6 @@ export interface ProviderSearchOptions {
   languageCode?: string | undefined;
   genre?: string | undefined;
   signal?: AbortSignal | undefined;
+  /** Allow song variants/devotional-named tracks/compilation-album copies for explicit user search. */
+  includeVariants?: boolean | undefined;
 }

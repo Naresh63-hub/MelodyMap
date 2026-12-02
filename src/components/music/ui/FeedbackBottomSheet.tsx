@@ -5,6 +5,7 @@ import { triggerHaptic } from "@/lib/haptics";
 import {
   FEEDBACK_CATEGORIES,
   type FeedbackCategory,
+  getAppPlatform,
   submitAppFeedback,
   markFeedbackDismissed,
 } from "@/lib/feedback";
@@ -15,6 +16,7 @@ interface FeedbackBottomSheetProps {
   onExit: () => void;
   userId?: string | null | undefined;
   isGuest?: boolean | undefined;
+  manualMode?: boolean | undefined;
 }
 
 const RATING_EMOJIS = [
@@ -31,6 +33,7 @@ export function FeedbackBottomSheet({
   onExit,
   userId,
   isGuest = true,
+  manualMode = false,
 }: FeedbackBottomSheetProps) {
   const [rating, setRating] = useState<number | null>(null);
   const [selectedCategories, setSelectedCategories] = useState<FeedbackCategory[]>([]);
@@ -52,6 +55,8 @@ export function FeedbackBottomSheet({
     setSubmitting(true);
     triggerHaptic("selection");
 
+    const finishAfterSubmit = manualMode ? onClose : onExit;
+
     try {
       await submitAppFeedback({
         rating,
@@ -59,15 +64,14 @@ export function FeedbackBottomSheet({
         comment,
         userId,
         isGuest,
-        platform: "android",
+        platform: getAppPlatform(),
       });
       setSubmitted(true);
-      // Exit shortly after feedback acknowledgement
       setTimeout(() => {
-        onExit();
+        finishAfterSubmit();
       }, 700);
     } catch {
-      onExit();
+      finishAfterSubmit();
     } finally {
       setSubmitting(false);
     }
@@ -75,13 +79,17 @@ export function FeedbackBottomSheet({
 
   const handleSkipAndExit = () => {
     triggerHaptic("selection");
-    markFeedbackDismissed();
+    if (!manualMode) {
+      markFeedbackDismissed();
+    }
     onExit();
   };
 
   const handleContinueListening = () => {
     triggerHaptic("selection");
-    markFeedbackDismissed();
+    if (!manualMode) {
+      markFeedbackDismissed();
+    }
     onClose();
   };
 
@@ -113,7 +121,9 @@ export function FeedbackBottomSheet({
               <Check className="h-6 w-6 stroke-[2.5]" />
             </div>
             <h3 className="text-lg font-bold">Thank you for your feedback!</h3>
-            <p className="text-xs text-muted-foreground">Exiting MelodyMap...</p>
+            <p className="text-xs text-muted-foreground">
+              {manualMode ? "Thanks for helping make MelodyMap better!" : "Exiting MelodyMap..."}
+            </p>
           </div>
         ) : (
           <div className="space-y-4">
@@ -121,13 +131,15 @@ export function FeedbackBottomSheet({
             <div className="text-center space-y-1">
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary/10 text-primary text-[11px] font-semibold mb-1">
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>First Experience Feedback</span>
+                <span>{manualMode ? "Share Your Feedback" : "First Experience Feedback"}</span>
               </div>
               <h2 className="text-lg sm:text-xl font-bold tracking-tight text-[#1A1033] dark:text-white">
-                Before you go...
+                {manualMode ? "How's MelodyMap treating you?" : "Before you go..."}
               </h2>
               <p className="text-xs text-[#716A80] dark:text-[#A69ABD]">
-                How was your first experience with MelodyMap?
+                {manualMode
+                  ? "Tell us what you love or what we should improve next."
+                  : "How was your first experience with MelodyMap?"}
               </p>
             </div>
 
@@ -204,7 +216,7 @@ export function FeedbackBottomSheet({
               </div>
             )}
 
-            {/* 3 Explicit User Actions */}
+            {/* Explicit User Actions */}
             <div className="pt-2 space-y-2">
               {/* Action 1: Submit Feedback */}
               {rating !== null ? (
@@ -214,28 +226,36 @@ export function FeedbackBottomSheet({
                   disabled={submitting}
                   className="w-full mm-btn-gradient py-3 px-4 rounded-2xl font-bold text-sm text-white shadow-md hover:shadow-lg active:scale-[0.99] transition-all cursor-pointer disabled:opacity-50"
                 >
-                  {submitting ? "Submitting..." : "Submit Feedback & Exit"}
+                  {submitting
+                    ? "Submitting..."
+                    : manualMode
+                      ? "Submit Feedback"
+                      : "Submit Feedback & Exit"}
                 </button>
               ) : null}
 
               <div className="flex items-center justify-between gap-3 pt-1">
-                {/* Action 2: Skip & Exit */}
-                <button
-                  type="button"
-                  onClick={handleSkipAndExit}
-                  className="text-xs font-semibold text-[#716A80] dark:text-[#A69ABD] hover:text-[#1A1033] dark:hover:text-white py-2 px-3 rounded-full hover:bg-muted/50 transition-colors cursor-pointer"
-                >
-                  Skip & Exit
-                </button>
+                {/* Action 2: Skip & Exit (only shown in exit flow) */}
+                {!manualMode ? (
+                  <button
+                    type="button"
+                    onClick={handleSkipAndExit}
+                    className="text-xs font-semibold text-[#716A80] dark:text-[#A69ABD] hover:text-[#1A1033] dark:hover:text-white py-2 px-3 rounded-full hover:bg-muted/50 transition-colors cursor-pointer"
+                  >
+                    Skip & Exit
+                  </button>
+                ) : (
+                  <span />
+                )}
 
-                {/* Action 3: Continue Listening */}
+                {/* Action 3: Continue Listening / Close */}
                 <button
                   type="button"
                   onClick={handleContinueListening}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold text-primary bg-primary/10 hover:bg-primary/15 border border-primary/20 active:scale-95 transition-all cursor-pointer"
                 >
                   <Music2 className="w-3.5 h-3.5" />
-                  <span>Continue Listening</span>
+                  <span>{manualMode ? "Cancel" : "Continue Listening"}</span>
                 </button>
               </div>
             </div>

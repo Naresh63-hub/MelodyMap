@@ -21,6 +21,7 @@ import {
   Sparkles,
   CheckCircle2,
   HelpCircle,
+  MessageSquareHeart,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { useTheme } from "@/lib/theme";
@@ -35,6 +36,7 @@ interface AccountSheetProps {
   onOpenJam?: () => void;
   onOpenSleepTimer?: () => void;
   onOpenLanguages?: () => void;
+  onOpenFeedback?: () => void;
   onOpenInstallApp?: () => void;
   onSignIn?: () => void;
   onSignOut?: () => void;
@@ -50,6 +52,7 @@ export function AccountSheet({
   onOpenJam,
   onOpenSleepTimer,
   onOpenLanguages,
+  onOpenFeedback,
   onOpenInstallApp,
   onSignIn,
   onSignOut,
@@ -339,6 +342,26 @@ export function AccountSheet({
                 <div>
                   <p className="text-xs font-semibold text-foreground">Languages & Preferred Artists</p>
                   <p className="text-[11px] text-muted-foreground">Customize your home recommendations</p>
+                </div>
+              </div>
+              <ChevronRight className="h-4 w-4 text-muted-foreground group-hover:text-foreground transition-colors" />
+            </button>
+          )}
+
+          {/* Send Feedback */}
+          {onOpenFeedback && (
+            <button
+              type="button"
+              onClick={() => handleAction(onOpenFeedback)}
+              className="w-full flex items-center justify-between px-3.5 py-3 rounded-xl hover:bg-chip transition-all active:scale-[0.99] group text-left"
+            >
+              <div className="flex items-center gap-3">
+                <div className="h-9 w-9 rounded-xl bg-chip group-hover:bg-primary/20 border border-hair flex items-center justify-center transition-colors">
+                  <MessageSquareHeart className="h-4 w-4 text-foreground group-hover:text-primary transition-colors" />
+                </div>
+                <div>
+                  <p className="text-xs font-semibold text-foreground">Send Feedback</p>
+                  <p className="text-[11px] text-muted-foreground">Share ideas or rate your experience</p>
                 </div>
               </div>
               <ChevronRight className="h-4 w-4 text-muted-foreground group-hover:text-foreground transition-colors" />
