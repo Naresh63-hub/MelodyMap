@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useMemo } from "react";
 import { X, Play, Pause, Clock, Star, BookOpen, Volume2, Globe2, Bookmark } from "lucide-react";
 import type { StorySeries, StoryChapter } from "@/lib/stories/story.types";
 import { getAllChapterProgress, getStoryBookmarks } from "@/lib/stories/story-bookmarks";
@@ -18,17 +18,17 @@ export function StorySeriesModal({
   onClose,
   onPlayChapter,
 }: Props) {
-  if (!series) return null;
-
-  const [activeChapterIndex, setActiveChapterIndex] = useState<number>(0);
+  const seriesId = series?.id;
 
   const chapterProgress = useMemo(() => {
-    return series ? getAllChapterProgress(series.id) : {};
-  }, [series?.id]);
+    return seriesId ? getAllChapterProgress(seriesId) : {};
+  }, [seriesId]);
 
   const bookmarks = useMemo(() => {
-    return series ? getStoryBookmarks(series.id) : [];
-  }, [series?.id]);
+    return seriesId ? getStoryBookmarks(seriesId) : [];
+  }, [seriesId]);
+
+  if (!series) return null;
 
   const handlePlayAll = () => {
     if (series.chapters.length > 0) {
@@ -158,7 +158,6 @@ export function StorySeriesModal({
                   <div
                     key={chapter.id}
                     onClick={() => {
-                      setActiveChapterIndex(idx);
                       onPlayChapter(chapter, series);
                     }}
                     className={`relative group flex items-center justify-between p-3 sm:p-3.5 rounded-xl border transition-all cursor-pointer overflow-hidden ${

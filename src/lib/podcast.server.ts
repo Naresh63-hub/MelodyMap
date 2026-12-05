@@ -269,7 +269,7 @@ const episodeThumbnailCache = new Map<string, string>();
 export function extractGuestName(title: string): string | undefined {
   if (!title) return undefined;
   // Match "Ft. Name" or "ft Name"
-  const ftMatch = title.match(/(?:ft\.?|featuring)\s+([A-Za-z0-9\.\s]+?)(?:\||\/|\-|\!|\?|\n|$)/i);
+  const ftMatch = title.match(/(?:ft\.?|featuring)\s+([A-Za-z0-9.\s]+?)(?:\||\/|-|!|\?|\n|$)/i);
   if (ftMatch && ftMatch[1]) {
     const clean = ftMatch[1].trim();
     if (clean.length > 2 && clean.length < 35 && !/^(raw talks|the ranveer show|episode|ep\b)/i.test(clean)) {

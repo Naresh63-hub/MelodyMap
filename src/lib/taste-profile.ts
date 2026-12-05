@@ -335,7 +335,7 @@ export function buildUserTasteProfile(input: TasteProfileInput): UserTasteProfil
   let highCount = 0;
   let modernCount = 0;
   let retroCount = 0;
-  let classicCount = 0;
+  const classicCount = 0;
 
   const positiveTracks: TrackLike[] = [
     ...(input.likes || []),

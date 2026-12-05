@@ -625,7 +625,7 @@ describe("Home Feed Refresh, Daily Mix Isolation, and Explore More Songs", () =>
 
     it("clears only the refreshed section dirty flag while preserving unrefreshed sections and queue", () => {
       let dailyMixDirty = true;
-      let madeForYouDirty = true;
+      const madeForYouDirty = true;
       let queueDirty = true;
 
       // Refresh only Daily Mix

@@ -14,7 +14,7 @@ const MAX_OUTCOMES_PER_ARTIST = 10;
 
 export function normalizeArtistName(raw?: string | null): string {
   if (!raw) return "";
-  const first = raw.split(/[,&/]|[\(\[]|\bfeat\b|\bft\b|\bfeaturing\b/i)[0] || "";
+  const first = raw.split(/[,&/]|\(|\[|\bfeat\b|\bft\b|\bfeaturing\b/i)[0] || "";
   return first.trim().toLowerCase();
 }
 

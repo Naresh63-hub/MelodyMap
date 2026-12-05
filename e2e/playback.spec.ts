@@ -105,9 +105,10 @@ test.describe("MelodyMap Spotify-Style Playback E2E Flow", () => {
     // Open full player to access Previous button
     const openPlayerBtn = page.getByRole("button", { name: /Open (player|now playing view) for/i }).first();
     await openPlayerBtn.click();
+    await expect(page.getByRole("button", { name: "Collapse player" })).toBeVisible({ timeout: 10000 });
 
-    // Click Previous track
-    const prevBtn = page.getByRole("button", { name: "Previous track" }).first();
+    // Click Previous track inside FullScreenPlayer (MiniPlayer sits underneath z-50)
+    const prevBtn = page.getByRole("button", { name: "Previous track" }).last();
     await expect(prevBtn).toBeVisible({ timeout: 8000 });
     await prevBtn.click();
 
