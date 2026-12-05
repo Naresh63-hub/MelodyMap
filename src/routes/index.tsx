@@ -951,9 +951,10 @@ function savePodcastResumePosition(trackId: string, pos: number) {
         displayed.push(t);
       }
     }
-    // High session bound to prevent memory leaks while guaranteeing session-long freshness
-    if (displayed.length > 1000) {
-      displayedTracksRef.current = displayed.slice(-1000);
+    // Session bound: keep fast ID Set large while capping linear fuzzy Track array at 300
+    // so long listening sessions do not slow down the UI thread on filterFeedCandidates.
+    if (displayed.length > 300) {
+      displayedTracksRef.current = displayed.slice(-300);
     }
   }, []);
 
@@ -4126,7 +4127,19 @@ function savePodcastResumePosition(trackId: string, pos: number) {
           tagTrackSource([t], tasteTrackIds.has(t.id) ? "autodj-taste" : queueSource);
         }
         markFeedDisplayed(finalBatch);
-        setQueue((prev) => [...prev, ...finalBatch]);
+        // Keep queue bounded during long listening sessions (retain up to last 30 played tracks)
+        setQueue((prev) => {
+          const MAX_HISTORY_IN_QUEUE = 30;
+          const curIdx = indexRef.current;
+          const trimCount = curIdx > MAX_HISTORY_IN_QUEUE ? curIdx - MAX_HISTORY_IN_QUEUE : 0;
+          if (trimCount > 0) {
+            const nextIdx = curIdx - trimCount;
+            indexRef.current = nextIdx;
+            setIndex(nextIdx);
+            return [...prev.slice(trimCount), ...finalBatch];
+          }
+          return [...prev, ...finalBatch];
+        });
         return finalBatch;
       }
       return [];
@@ -5219,18 +5232,26 @@ function savePodcastResumePosition(trackId: string, pos: number) {
     }
   }, [index, queue, runPrewarm, isDeviceOffline]);
 
-  const saveCurrentPlayback = useCallback(() => {
+  const lastSavedPlaybackSigRef = useRef<string>("");
+
+  const saveCurrentPlayback = useCallback((force = false) => {
     const q = queueRef.current;
     if (q.length === 0) return;
     const pos = playerPositionRef.current;
     const safePos = typeof pos === "number" && !isNaN(pos) ? pos : 0;
+    const cur = currentRef.current;
+    const playing = isPlayingRef.current;
+    const sig = `${q.length}:${q[0]?.id ?? ""}:${q[q.length - 1]?.id ?? ""}:${indexRef.current}:${cur?.id ?? ""}:${Math.floor(safePos)}:${playing}`;
+    if (!force && sig === lastSavedPlaybackSigRef.current) {
+      return;
+    }
+    lastSavedPlaybackSigRef.current = sig;
     writePlayback({
       queue: q,
       index: indexRef.current,
       position: safePos,
-      isPlaying: isPlayingRef.current,
+      isPlaying: playing,
     });
-    const cur = currentRef.current;
     if (cur && (isPodcastTrack(cur) || parseDurationSeconds(cur.duration) > 900)) {
       savePodcastResumePosition(cur.id, safePos);
     }
@@ -5239,8 +5260,12 @@ function savePodcastResumePosition(trackId: string, pos: number) {
   useEffect(() => {
     if (!resumed || queue.length === 0) return;
     saveCurrentPlayback();
-    const timer = window.setInterval(saveCurrentPlayback, 2500);
-    const handleUnload = () => saveCurrentPlayback();
+  }, [resumed, queue, index, saveCurrentPlayback]);
+
+  useEffect(() => {
+    if (!resumed) return;
+    const timer = window.setInterval(() => saveCurrentPlayback(), 3500);
+    const handleUnload = () => saveCurrentPlayback(true);
     window.addEventListener("beforeunload", handleUnload);
     document.addEventListener("visibilitychange", handleUnload);
     return () => {
@@ -5248,7 +5273,7 @@ function savePodcastResumePosition(trackId: string, pos: number) {
       window.removeEventListener("beforeunload", handleUnload);
       document.removeEventListener("visibilitychange", handleUnload);
     };
-  }, [resumed, queue, index, saveCurrentPlayback]);
+  }, [resumed, saveCurrentPlayback]);
 
   useEffect(() => {
     if (player.ready) applyVolume(volume);

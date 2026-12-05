@@ -2001,7 +2001,7 @@ export const getDailyMix = createServerFn({ method: "POST" })
       pickedQueries = [...new Set([...pickedNew, ...pickedOld, ...pickedArtistMix])];
     }
 
-    let queryCandidates = await runQueryBatch(pickedQueries, 20, true, bypassCache, page);
+    const queryCandidates = await runQueryBatch(pickedQueries, 20, true, bypassCache, page);
 
     const seenIds = new Set<string>();
     const seenKeys = new Set<string>();

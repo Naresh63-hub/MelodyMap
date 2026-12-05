@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { cleanTrackTitle, cleanAuthorName } from "./stream.server";
 import { hasFullLengthDirectSource } from "./track-stream-policy";
+import { buildReconnectStreamUrl } from "./use-audio-player";
+import { AudioPrefetchManager } from "./audio-prefetch";
 
 describe("Audio Player Session Isolation and Stream Resolution", () => {
   describe("1. Metadata Cleaning for Stream Resolution", () => {
@@ -137,6 +139,76 @@ describe("Audio Player Session Isolation and Stream Resolution", () => {
       expect(reconnectAttempts).toBe(0);
       expect(audioSrc).toBe("https://example.com/fresh-stream.mp3");
       expect(loadCalled).toBe(true);
+    });
+  });
+
+  describe("5. Mid-Song Reconnect Cascade & Long-Session Cache Bounds", () => {
+    const resolver = (id: string, q?: string) => `/api/stream/${encodeURIComponent(id)}?quality=${q || "high"}`;
+
+    it("steps down JioSaavn direct CDN 320kbps -> 160kbps -> stream proxy across retries", () => {
+      const saavnUrl = "https://aac.saavncdn.com/123/track_320.mp4";
+
+      const step0 = buildReconnectStreamUrl({
+        trackId: "saavn:abc123",
+        directUrl: saavnUrl,
+        attempt: 0,
+        now: 1000,
+        streamUrlResolver: resolver,
+      });
+      expect(step0.switchedToProxy).toBe(false);
+      expect(step0.url).toBe("https://aac.saavncdn.com/123/track_320.mp4?_reconnect=1000");
+
+      const step1 = buildReconnectStreamUrl({
+        trackId: "saavn:abc123",
+        directUrl: saavnUrl,
+        attempt: 1,
+        now: 2000,
+        streamUrlResolver: resolver,
+      });
+      expect(step1.switchedToProxy).toBe(false);
+      expect(step1.url).toBe("https://aac.saavncdn.com/123/track_160.mp4?_reconnect=2000");
+
+      const step2 = buildReconnectStreamUrl({
+        trackId: "saavn:abc123",
+        directUrl: saavnUrl,
+        attempt: 2,
+        now: 3000,
+        streamUrlResolver: resolver,
+      });
+      expect(step2.switchedToProxy).toBe(true);
+      expect(step2.url).toBe("/api/stream/saavn%3Aabc123?quality=standard&_reconnect=3000");
+    });
+
+    it("keeps signed story and podcast CDN URLs untouched without cache-busting query params", () => {
+      const signed = "https://d123.cloudfront.net/ep1.mp3?Signature=xyz";
+      const res = buildReconnectStreamUrl({
+        trackId: "podcast:ep1",
+        directUrl: signed,
+        attempt: 2,
+        now: 4000,
+        streamUrlResolver: resolver,
+      });
+      expect(res.switchedToProxy).toBe(false);
+      expect(res.url).toBe(signed);
+    });
+
+    it("caps AudioPrefetchManager URL cache size over long sessions", async () => {
+      const manager = new AudioPrefetchManager();
+      for (let i = 0; i < 45; i++) {
+        await manager.prefetchNextTrack({
+          nextTrack: {
+            id: `saavn:track_${i}`,
+            previewUrl: `https://aac.saavncdn.com/${i}/song_320.mp4`,
+          },
+          quality: "high",
+          sessionId: i + 1,
+          streamUrlResolver: resolver,
+        });
+      }
+      // Oldest entries beyond 30 should have been evicted
+      expect(manager.getPrewarmedUrl("saavn:track_0")).toBeNull();
+      expect(manager.getPrewarmedUrl("saavn:track_10")).toBeNull();
+      expect(manager.getPrewarmedUrl("saavn:track_44")).toBe("https://aac.saavncdn.com/44/song_320.mp4");
     });
   });
 });

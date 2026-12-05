@@ -65,6 +65,66 @@ function isSaavnCdnUrl(urlStr: string | null | undefined): boolean {
 }
 
 /**
+ * Builds the next recovery stream URL on mid-song reconnects.
+ * Tries the direct CDN URL first, steps down JioSaavn 320->160kbps if needed,
+ * and falls back to the server stream proxy on subsequent attempts so expired
+ * CDN tokens or missing high-bitrate files seamlessly recover.
+ */
+export function buildReconnectStreamUrl(options: {
+  trackId: string;
+  directUrl: string | null;
+  attempt: number;
+  now?: number;
+  streamUrlResolver: (id: string, quality?: string) => string;
+}): { url: string; switchedToProxy: boolean } {
+  const { trackId, directUrl, attempt, now = Date.now(), streamUrlResolver } = options;
+  if (directUrl && hasFullLengthDirectSource(trackId)) {
+    const isSignedCdn =
+      trackId.startsWith("story:") ||
+      trackId.startsWith("podcast:") ||
+      directUrl.includes("cloudfront.net") ||
+      directUrl.includes("megaphone.fm") ||
+      directUrl.includes("buzzsprout.com");
+    if (isSignedCdn) {
+      return { url: directUrl, switchedToProxy: false };
+    }
+
+    // For Saavn direct CDN URLs: attempt 0 retries same CDN, attempt 1 tries 160kbps,
+    // and attempt >= 2 falls back to the /api/stream proxy for fresh CDN re-resolution.
+    if (isSaavnCdnUrl(directUrl)) {
+      if (attempt >= 2) {
+        return {
+          url: `${streamUrlResolver(trackId, "standard")}&_reconnect=${now}`,
+          switchedToProxy: true,
+        };
+      }
+      const targetDirect =
+        attempt === 1 && directUrl.includes("_320.mp4")
+          ? directUrl.replace("_320.mp4", "_160.mp4")
+          : directUrl;
+      return {
+        url: targetDirect.includes("?")
+          ? `${targetDirect}&_reconnect=${now}`
+          : `${targetDirect}?_reconnect=${now}`,
+        switchedToProxy: false,
+      };
+    }
+
+    return {
+      url: directUrl.includes("?")
+        ? `${directUrl}&_reconnect=${now}`
+        : `${directUrl}?_reconnect=${now}`,
+      switchedToProxy: false,
+    };
+  }
+
+  return {
+    url: `${streamUrlResolver(trackId)}&_reconnect=${now}`,
+    switchedToProxy: true,
+  };
+}
+
+/**
  * Reliable connectivity probe that catches Android WebView / mobile cases where
  * `navigator.onLine` stays `true` even though the device has no internet access.
  * Uses `/api/range` (excluded from Service Worker cache) so cached responses never
@@ -280,10 +340,15 @@ export function useAudioPlayer(options: {
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reconnectAttemptsRef = useRef<number>(0);
   const stalledTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const loadWatchdogTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fadeIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const prematureEndedRetriesRef = useRef<number>(0);
+  const lastPosReportAtRef = useRef<number>(0);
   const playbackSessionRef = useRef<number>(0);
   const currentDirectUrlRef = useRef<string | null>(null);
   const isRetryingRef = useRef<boolean>(false);
   const sourceProbeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const triggerReconnectRef = useRef<() => void>(() => {});
   const wakeLockRef = useRef<any>(null);
   const userVolumeRef = useRef<number>(1.0);
   const volumeRampCleanupRef = useRef<(() => void) | null>(null);
@@ -313,6 +378,10 @@ export function useAudioPlayer(options: {
       volumeRampCleanupRef.current();
       volumeRampCleanupRef.current = null;
     }
+    if (fadeIntervalRef.current) {
+      clearInterval(fadeIntervalRef.current);
+      fadeIntervalRef.current = null;
+    }
     if (sourceProbeTimerRef.current) {
       clearTimeout(sourceProbeTimerRef.current);
       sourceProbeTimerRef.current = null;
@@ -325,7 +394,47 @@ export function useAudioPlayer(options: {
       clearTimeout(stalledTimerRef.current);
       stalledTimerRef.current = null;
     }
+    if (loadWatchdogTimerRef.current) {
+      clearTimeout(loadWatchdogTimerRef.current);
+      loadWatchdogTimerRef.current = null;
+    }
     isRetryingRef.current = false;
+  }, []);
+
+  /**
+   * Safety watchdog for initial load / cold stream transitions where Android WebView
+   * can stall silently in HAVE_NOTHING without firing 'waiting' or 'stalled'.
+   */
+  const startLoadWatchdog = useCallback(() => {
+    if (loadWatchdogTimerRef.current) {
+      clearTimeout(loadWatchdogTimerRef.current);
+      loadWatchdogTimerRef.current = null;
+    }
+    const audio = audioRef.current;
+    const tid = currentTrackIdRef.current;
+    if (!audio || !tid || !wantPlayRef.current || isNativeCallActive()) return;
+
+    const session = playbackSessionRef.current;
+    const anchorPos = audio.currentTime || 0;
+    loadWatchdogTimerRef.current = setTimeout(() => {
+      loadWatchdogTimerRef.current = null;
+      const curAudio = audioRef.current;
+      if (
+        !curAudio ||
+        playbackSessionRef.current !== session ||
+        currentTrackIdRef.current !== tid ||
+        !wantPlayRef.current ||
+        isNativeCallActive() ||
+        isRetryingRef.current
+      ) {
+        return;
+      }
+      const curPos = curAudio.currentTime || 0;
+      if (Math.abs(curPos - anchorPos) < 0.2 && (curAudio.readyState < 2 || curAudio.paused)) {
+        console.warn(`[MelodyMap] Load watchdog stalled at ${curPos.toFixed(1)}s — triggering recovery.`);
+        triggerReconnectRef.current();
+      }
+    }, 12_000);
   }, []);
 
   const acquireWakeLock = useCallback(async () => {
@@ -565,12 +674,6 @@ export function useAudioPlayer(options: {
       if (getRecFlag("webAudioEq")) {
         const isEligible = isSourceWebAudioEligible(url);
         isCurrentSourceEligibleRef.current = isEligible;
-        if (!isEligible) {
-          options.onError?.("Equalizer unavailable for this source", {
-            code: "NETWORK_ERROR",
-            isOffline: false,
-          });
-        }
         const filters = filterNodesRef.current;
         if (filters && filters.length > 0) {
           const targetGains = getEffectiveBiquadGains(
@@ -608,7 +711,7 @@ export function useAudioPlayer(options: {
         detectStreamSource(url);
       }, 1500);
 
-      suppressExternalPauseUntilRef.current = Date.now() + 350;
+      suppressExternalPauseUntilRef.current = Date.now() + 1200;
       try {
         audio.pause();
       } catch {}
@@ -656,21 +759,29 @@ export function useAudioPlayer(options: {
         } else if (fadeDur > 0) {
           // Safe fallback: HTML5 volume ramp-in when Web Audio is unavailable
           try {
+            if (fadeIntervalRef.current) {
+              clearInterval(fadeIntervalRef.current);
+              fadeIntervalRef.current = null;
+            }
             const targetVol = audio.volume;
             audio.volume = 0;
             const stepMs = 100;
             const steps = Math.max(1, Math.floor((Math.min(fadeDur, 4) * 1000) / stepMs));
             let step = 0;
-            const timer = setInterval(() => {
+            fadeIntervalRef.current = setInterval(() => {
               step++;
               audio.volume = Math.min(targetVol, targetVol * (step / steps));
               if (step >= steps || audio.paused) {
-                clearInterval(timer);
+                if (fadeIntervalRef.current) {
+                  clearInterval(fadeIntervalRef.current);
+                  fadeIntervalRef.current = null;
+                }
               }
             }, stepMs);
           } catch {}
         }
 
+        startLoadWatchdog();
         const playPromise = audio.play();
         if (playPromise !== undefined) {
           playPromise.catch((err) => {
@@ -703,6 +814,7 @@ export function useAudioPlayer(options: {
       detectStreamSource,
       clearPendingTimers,
       applySafeVolumeLeveling,
+      startLoadWatchdog,
     ],
   );
 
@@ -831,29 +943,20 @@ export function useAudioPlayer(options: {
         const resumePos = lastValidPositionRef.current || 0;
         pendingSeekRef.current = resumePos > 0 ? resumePos : null;
 
-        let freshUrl: string;
-        if (currentDirectUrlRef.current && hasFullLengthDirectSource(tid)) {
-          const direct = currentDirectUrlRef.current;
-          const isSignedCdn =
-            tid.startsWith("story:") ||
-            tid.startsWith("podcast:") ||
-            direct.includes("cloudfront.net") ||
-            direct.includes("megaphone.fm") ||
-            direct.includes("buzzsprout.com");
-          if (isSignedCdn) {
-            freshUrl = direct;
-          } else {
-            freshUrl = direct.includes("?")
-              ? `${direct}&_reconnect=${Date.now()}`
-              : `${direct}?_reconnect=${Date.now()}`;
-          }
-        } else {
-          freshUrl = `${streamUrl(tid)}&_reconnect=${Date.now()}`;
+        const { url: freshUrl, switchedToProxy } = buildReconnectStreamUrl({
+          trackId: tid,
+          directUrl: currentDirectUrlRef.current,
+          attempt: attempts,
+          streamUrlResolver: streamUrl,
+        });
+        if (switchedToProxy) {
+          currentDirectUrlRef.current = null;
         }
 
-        suppressExternalPauseUntilRef.current = Date.now() + 350;
-        a.src = freshUrl;
+        suppressExternalPauseUntilRef.current = Date.now() + 1200;
+        setAudioElementSource(a, freshUrl, getRecFlag("webAudioEq"));
         a.load();
+        startLoadWatchdog();
         const playPromise = a.play();
         if (playPromise !== undefined) {
           playPromise
@@ -875,7 +978,8 @@ export function useAudioPlayer(options: {
         }
       }
     }, delay);
-  }, [streamUrl]);
+  }, [streamUrl, startLoadWatchdog]);
+  triggerReconnectRef.current = triggerReconnect;
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -943,6 +1047,7 @@ export function useAudioPlayer(options: {
       }
       clearPendingTimers();
       reconnectAttemptsRef.current = 0;
+      prematureEndedRetriesRef.current = 0;
       isRetryingRef.current = false;
       setIsReconnecting(false);
       setIsPlaying(true);
@@ -983,7 +1088,14 @@ export function useAudioPlayer(options: {
     };
     const onCanPlay = () => {
       setIsLoading(false);
-      clearPendingTimers();
+      if (stalledTimerRef.current) {
+        clearTimeout(stalledTimerRef.current);
+        stalledTimerRef.current = null;
+      }
+      if (loadWatchdogTimerRef.current) {
+        clearTimeout(loadWatchdogTimerRef.current);
+        loadWatchdogTimerRef.current = null;
+      }
       applyPendingSeek();
     };
     const onLoadedMetadata = () => {
@@ -993,7 +1105,14 @@ export function useAudioPlayer(options: {
     const onPause = () => {
       // External/system pause (e.g. phone call or focus loss) must clear wantPlayRef
       // so stale stall/online reconnect timers never restart music behind the user's back.
-      if (!audio.ended && Date.now() >= suppressExternalPauseUntilRef.current) {
+      // Ignore internal pauses emitted during source switches, retries, seeks, or media errors.
+      const isInternalPause =
+        audio.ended ||
+        Date.now() < suppressExternalPauseUntilRef.current ||
+        isRetryingRef.current ||
+        isSeekingRef.current ||
+        Boolean(audio.error);
+      if (!isInternalPause) {
         wantPlayRef.current = false;
         clearPendingTimers();
       }
@@ -1004,13 +1123,25 @@ export function useAudioPlayer(options: {
       const cur = audio.currentTime || 0;
       const dur = Number.isFinite(audio.duration) ? audio.duration : 0;
       lastValidPositionRef.current = cur;
-      setPosition(cur);
-      setDuration(dur);
+      const now = Date.now();
+      if (
+        cur === 0 ||
+        now - lastPosReportAtRef.current >= 400 ||
+        (dur > 0 && cur >= dur - 0.5)
+      ) {
+        lastPosReportAtRef.current = now;
+        setPosition(cur);
+        setDuration(dur);
+      }
       if (cur > 0) {
         setIsLoading(false);
         if (stalledTimerRef.current) {
           clearTimeout(stalledTimerRef.current);
           stalledTimerRef.current = null;
+        }
+        if (loadWatchdogTimerRef.current) {
+          clearTimeout(loadWatchdogTimerRef.current);
+          loadWatchdogTimerRef.current = null;
         }
       }
 
@@ -1065,15 +1196,22 @@ export function useAudioPlayer(options: {
           } else {
             // Safe fallback: HTML5 volume ramp if Web Audio is unavailable
             try {
+              if (fadeIntervalRef.current) {
+                clearInterval(fadeIntervalRef.current);
+                fadeIntervalRef.current = null;
+              }
               const startVol = audio.volume;
               const stepMs = 100;
               const steps = Math.max(1, Math.floor((remaining * 1000) / stepMs));
               let step = 0;
-              const timer = setInterval(() => {
+              fadeIntervalRef.current = setInterval(() => {
                 step++;
                 audio.volume = Math.max(0, startVol * (1 - step / steps));
                 if (step >= steps || audio.paused) {
-                  clearInterval(timer);
+                  if (fadeIntervalRef.current) {
+                    clearInterval(fadeIntervalRef.current);
+                    fadeIntervalRef.current = null;
+                  }
                 }
               }, stepMs);
             } catch {}
@@ -1096,6 +1234,26 @@ export function useAudioPlayer(options: {
         return;
       }
 
+      // Recover from premature HTTP stream truncation (CDN closed socket early mid-song)
+      // rather than abruptly stopping or skipping >15s before the real end of the track.
+      if (
+        wantPlayRef.current &&
+        !isNativeCallActive() &&
+        Number.isFinite(dur) &&
+        dur > 30 &&
+        cur > 2 &&
+        dur - cur > 15 &&
+        prematureEndedRetriesRef.current < 2
+      ) {
+        prematureEndedRetriesRef.current += 1;
+        lastValidPositionRef.current = cur;
+        console.warn(
+          `[MelodyMap] Stream ended prematurely at ${cur.toFixed(1)}s / ${dur.toFixed(1)}s; recovering playback.`,
+        );
+        triggerReconnect();
+        return;
+      }
+
       setIsPlaying(false);
       setIsLoading(false);
 
@@ -1107,6 +1265,7 @@ export function useAudioPlayer(options: {
       if (nextTrack && wantPlayRef.current) {
         clearPendingTimers();
         reconnectAttemptsRef.current = 0;
+        prematureEndedRetriesRef.current = 0;
         isRetryingRef.current = false;
         setIsReconnecting(false);
         playbackSessionRef.current += 1;
@@ -1124,12 +1283,13 @@ export function useAudioPlayer(options: {
           prewarmed ||
           currentDirectUrlRef.current ||
           streamUrl(nextTrack.id, equalizerSettingsRef.current.quality, nextTrack.title, nextTrack.artist);
-        suppressExternalPauseUntilRef.current = Date.now() + 350;
+        suppressExternalPauseUntilRef.current = Date.now() + 1200;
         setAudioElementSource(audio, nextUrl, getRecFlag("webAudioEq"));
         const validSpeed = Number.isFinite(playbackSpeedRef.current) && playbackSpeedRef.current > 0 ? playbackSpeedRef.current : 1;
         audio.playbackRate = validSpeed;
         applySafeVolumeLeveling(nextTrack, true);
         audio.load();
+        startLoadWatchdog();
         if (!isNativeCallActive()) {
           const p = audio.play();
           if (p !== undefined) {
@@ -1212,18 +1372,18 @@ export function useAudioPlayer(options: {
             return;
           }
 
-          // Case 2: Source not supported (code 4 = MEDIA_ERR_SRC_NOT_SUPPORTED)
-          // If a direct CDN URL failed, attempt falling back to server stream proxy ONCE
+          // Case 2: Source not supported (code 4) or decode error (code 3) on a direct CDN URL
+          // If a direct CDN URL failed, fall back to the server stream proxy ONCE (which handles
+          // bitrate cascading 320->160->96 and fresh CDN re-resolution) or reconnect for stories/podcasts.
           if (
             wantPlayRef.current &&
-            errSnapshot.code === 4 &&
+            (errSnapshot.code === 4 || errSnapshot.code === 3) &&
             currentDirectUrlRef.current &&
             srcSnapshot.includes(currentDirectUrlRef.current)
           ) {
-            if (hasFullLengthDirectSource(activeId)) {
-              // Direct full-length sources (story:, podcast:, saavn:) cannot fall back to the YouTube stream proxy.
-              // Attempt mid-song reconnection from last known position.
-              console.warn("[MelodyMap] Direct CDN source interrupted, attempting reconnect for", activeId);
+            if (activeId.startsWith("story:") || activeId.startsWith("podcast:")) {
+              // Stories and podcasts keep their own host URL and retry from last valid position.
+              console.warn("[MelodyMap] Direct media source interrupted, attempting reconnect for", activeId);
               triggerReconnect();
               return;
             }
@@ -1231,7 +1391,7 @@ export function useAudioPlayer(options: {
             currentDirectUrlRef.current = null;
             const fallbackProxyUrl = streamUrl(
               activeId,
-              undefined,
+              "standard",
               currentTrackMetaRef.current?.title,
               currentTrackMetaRef.current?.artist,
             );
@@ -1374,8 +1534,16 @@ export function useAudioPlayer(options: {
         clearTimeout(stalledTimerRef.current);
         stalledTimerRef.current = null;
       }
+      if (loadWatchdogTimerRef.current) {
+        clearTimeout(loadWatchdogTimerRef.current);
+        loadWatchdogTimerRef.current = null;
+      }
+      if (fadeIntervalRef.current) {
+        clearInterval(fadeIntervalRef.current);
+        fadeIntervalRef.current = null;
+      }
     };
-  }, [initWebAudio, streamUrl, triggerReconnect, applySafeVolumeLeveling]);
+  }, [initWebAudio, streamUrl, triggerReconnect, applySafeVolumeLeveling, startLoadWatchdog]);
 
   // Maintain uninterrupted playback across tab switches and app foreground/background
   useEffect(() => {
@@ -1493,6 +1661,7 @@ export function useAudioPlayer(options: {
       clearPendingTimers();
       isRetryingRef.current = false;
       reconnectAttemptsRef.current = 0;
+      prematureEndedRetriesRef.current = 0;
       setIsReconnecting(false);
       const session = ++playbackSessionRef.current;
 
@@ -1572,6 +1741,7 @@ export function useAudioPlayer(options: {
       clearPendingTimers();
       isRetryingRef.current = false;
       reconnectAttemptsRef.current = 0;
+      prematureEndedRetriesRef.current = 0;
       setIsReconnecting(false);
       const session = ++playbackSessionRef.current;
 

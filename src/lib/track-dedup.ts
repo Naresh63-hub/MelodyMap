@@ -169,10 +169,10 @@ export function extractTrackVersion(title: string): TrackVersion {
   if (/\b(reprise)\b/i.test(t)) return "reprise";
   if (/\b(instrumental|karaoke|backing\s*track)\b/i.test(t)) return "instrumental";
   if (/\b(slowed|reverb|lofi|lo-fi)\b/i.test(t)) return "slowed";
-  if (/\b(female\s*version|female\s*vocals?)\b|[-(\[]\s*female\b|\bfemale\s*[)\]]/i.test(t)) return "female";
-  if (/\b(male\s*version|male\s*vocals?)\b|[-(\[]\s*male\b|\bmale\s*[)\]]/i.test(t)) return "male";
-  if (/\b(sad\s*version)\b|[-(\[]\s*sad\b/i.test(t)) return "sad";
-  if (/\b(duet\s*version)\b|[-(\[]\s*duet\b/i.test(t)) return "duet";
+  if (/\b(female\s*version|female\s*vocals?)\b|(?:-\s*|\(|\[)\s*female\b|\bfemale\s*[)\]]/i.test(t)) return "female";
+  if (/\b(male\s*version|male\s*vocals?)\b|(?:-\s*|\(|\[)\s*male\b|\bmale\s*[)\]]/i.test(t)) return "male";
+  if (/\b(sad\s*version)\b|(?:-\s*|\(|\[)\s*sad\b/i.test(t)) return "sad";
+  if (/\b(duet\s*version)\b|(?:-\s*|\(|\[)\s*duet\b/i.test(t)) return "duet";
   if (/\b(theme\s*music|bgm)\b/i.test(t)) return "theme";
   return "original";
 }

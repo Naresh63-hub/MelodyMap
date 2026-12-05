@@ -145,6 +145,8 @@ public class MediaPlaybackService extends Service {
                     handlePause();
                     break;
                 }
+                registerNoisyReceiver();
+                registerCallModeListener();
                 if (intent == null || !intent.hasExtra(EXTRA_PAYLOAD)) {
                     dispatchMediaCommand("play");
                 }
@@ -585,6 +587,7 @@ public class MediaPlaybackService extends Service {
     // ─── Noisy receiver (headphone unplug → pause) ───────────────────────
 
     private void registerNoisyReceiver() {
+        if (noisyReceiver != null) return;
         try {
             noisyReceiver = new BroadcastReceiver() {
                 @Override

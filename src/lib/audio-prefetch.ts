@@ -110,12 +110,25 @@ export class AudioPrefetchManager {
         return { url: null, prebuffered: false, reason: "aborted" };
       }
 
-      // Cache the pre-resolved URL
+      // Cache the pre-resolved URL (bounded to 30 entries to avoid unbounded memory growth)
+      const now = Date.now();
+      if (this.cache.size >= 30) {
+        for (const [k, v] of this.cache) {
+          if (now - v.resolvedAt > PREWARM_CACHE_TTL_MS) {
+            this.cache.delete(k);
+          }
+        }
+        while (this.cache.size >= 30) {
+          const oldestKey = this.cache.keys().next().value;
+          if (!oldestKey) break;
+          this.cache.delete(oldestKey);
+        }
+      }
       this.cache.set(nextTrack.id, {
         trackId: nextTrack.id,
         url: targetUrl,
         isDirect,
-        resolvedAt: Date.now(),
+        resolvedAt: now,
       });
 
       // ─── TIER 2: Intelligent Initial-Chunk Prebuffering ──────────────────
