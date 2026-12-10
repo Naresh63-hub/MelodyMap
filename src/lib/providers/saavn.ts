@@ -39,7 +39,7 @@ export function decryptSaavnMediaUrl(
     const suffix =
       quality === "saver" ? "_96.mp4" : quality === "standard" ? "_160.mp4" : "_320.mp4";
     const httpsUrl = rawUrl.replace(/^http:\/\//i, "https://");
-    return httpsUrl.replace(/_96\.mp4|_160\.mp4|_320\.mp4/, suffix);
+    return httpsUrl.replace(/_(?:12|48|64|96|128|160|320)\.mp4/i, suffix);
   } catch (err) {
     console.warn("[Saavn] Failed to decrypt media URL:", err);
     return "";

@@ -20,7 +20,9 @@ describe("JioSaavn Provider", () => {
     expect(direct96).toContain("_96.mp4");
   });
 
-  it("handles empty or invalid encrypted media URL gracefully", () => {
+  it("upgrades non-standard low bitrate suffixes like _48.mp4 to _320.mp4 for high quality", () => {
+    const encrypted = "ID2ieOjCrwfgWvL5sXl4B1ImC5QfbsDy0LUZ/zYaSt90L4I4ZDNuvNxnMB34o3dcPGAeA1atqZH8lIb48HU+oBw7tS9a8Gtq";
+    expect(decryptSaavnMediaUrl(encrypted, "high")).toContain("_320.mp4");
     expect(decryptSaavnMediaUrl("")).toBe("");
     expect(decryptSaavnMediaUrl("invalid_base64_data")).toBe("");
   });

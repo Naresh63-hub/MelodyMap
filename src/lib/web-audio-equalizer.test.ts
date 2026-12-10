@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   EQUALIZER_SPECS,
   getEffectiveBiquadGains,
+  computeEqPreampGain,
   computeFadeCurve,
   isSourceWebAudioEligible,
   CDN_CORS_ELIGIBILITY_MAP,
@@ -108,6 +109,27 @@ describe("web-audio-equalizer (Task 11)", () => {
 
     it("returns 10 zeros when settings are null or undefined", () => {
       expect(getEffectiveBiquadGains(null, false)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    });
+
+    it("attenuates preamp headroom when positive EQ boost bands are active", () => {
+      const bassBoost: EqualizerSettings = {
+        enabled: true,
+        preset: "bass_boost",
+        gains: EQUALIZER_PRESETS.bass_boost.gains, // max +7 dB
+        crossfade: 3,
+        quality: "high",
+      };
+      expect(computeEqPreampGain(bassBoost, false)).toBeCloseTo(Math.pow(10, -7 / 20), 3);
+      expect(computeEqPreampGain(bassBoost, true)).toBe(1.0);
+
+      const flat: EqualizerSettings = {
+        enabled: true,
+        preset: "flat",
+        gains: EQUALIZER_PRESETS.flat.gains,
+        crossfade: 3,
+        quality: "high",
+      };
+      expect(computeEqPreampGain(flat, false)).toBe(1.0);
     });
   });
 

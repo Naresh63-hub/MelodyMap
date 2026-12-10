@@ -121,6 +121,21 @@ export function getEffectiveBiquadGains(
 }
 
 /**
+ * Computes linear preamp gain to preserve 0 dBFS digital headroom when positive
+ * EQ boost bands are active, preventing clipping distortion on offline `blob:`
+ * and proxied streams. Returns 1.0 when bypassed or when no band boosts above 0 dB.
+ */
+export function computeEqPreampGain(
+  settings?: EqualizerSettings | null,
+  isBypassed: boolean = false,
+): number {
+  const effective = getEffectiveBiquadGains(settings, isBypassed);
+  const maxBoostDb = Math.max(0, ...effective);
+  if (maxBoostDb <= 0) return 1.0;
+  return Number(Math.pow(10, -maxBoostDb / 20).toFixed(4));
+}
+
+/**
  * Generates an equal-power trigonometric curve for smooth crossfading without
  * sudden volume drops or perceptual dips at transition points.
  */

@@ -27,6 +27,7 @@ import { getRecFlag } from "@/lib/rec-flags";
 import {
   isSourceWebAudioEligible,
   getEffectiveBiquadGains,
+  computeEqPreampGain,
   EQUALIZER_SPECS,
   setAudioElementSource,
 } from "@/lib/web-audio-equalizer";
@@ -501,7 +502,8 @@ export function useAudioPlayer(options: {
         mediaElementSourceRef.current = source;
 
         const preamp = ctx.createGain();
-        preamp.gain.value = 1.0;
+        const initBypassed = !isCurrentSourceEligibleRef.current || !equalizerSettingsRef.current.enabled;
+        preamp.gain.value = computeEqPreampGain(equalizerSettingsRef.current, initBypassed);
         preampGainRef.current = preamp;
 
         let prevNode: AudioNode = source;
@@ -509,11 +511,13 @@ export function useAudioPlayer(options: {
         prevNode = preamp;
 
         const filters: BiquadFilterNode[] = [];
-        for (const spec of EQUALIZER_SPECS) {
+        const initGains = getEffectiveBiquadGains(equalizerSettingsRef.current, initBypassed);
+        for (let idx = 0; idx < EQUALIZER_SPECS.length; idx++) {
+          const spec = EQUALIZER_SPECS[idx]!;
           const filter = ctx.createBiquadFilter();
           filter.type = spec.type;
           filter.frequency.value = spec.frequency;
-          filter.gain.value = 0;
+          filter.gain.value = initGains[idx] ?? 0;
           filter.Q.value = 1.0;
           prevNode.connect(filter);
           prevNode = filter;
@@ -565,36 +569,37 @@ export function useAudioPlayer(options: {
     };
   }, []);
 
-  // Update physical filter gains when equalizer settings change
-  useEffect(() => {
-    const filters = filterNodesRef.current;
-    if (!filters || filters.length === 0) return;
-    const isBypassed = !isCurrentSourceEligibleRef.current || !equalizerSettings.enabled;
-    const targetGains = getEffectiveBiquadGains(equalizerSettings, isBypassed);
-    filters.forEach((filter, idx) => {
+  const syncEqNodes = useCallback((settings: EqualizerSettings, isEligible: boolean) => {
+    const isBypassed = !isEligible || !settings.enabled;
+    if (preampGainRef.current) {
       try {
-        filter.gain.value = targetGains[idx] ?? 0;
+        preampGainRef.current.gain.value = computeEqPreampGain(settings, isBypassed);
       } catch {}
-    });
-  }, [equalizerSettings]);
+    }
+    const filters = filterNodesRef.current;
+    if (filters && filters.length > 0) {
+      const targetGains = getEffectiveBiquadGains(settings, isBypassed);
+      filters.forEach((filter, idx) => {
+        try {
+          filter.gain.value = targetGains[idx] ?? 0;
+        } catch {}
+      });
+    }
+  }, []);
+
+  // Update physical filter gains and preamp headroom when equalizer settings change
+  useEffect(() => {
+    syncEqNodes(equalizerSettings, isCurrentSourceEligibleRef.current);
+  }, [equalizerSettings, syncEqNodes]);
 
   const applyEqualizerGains = useCallback(
     (settings: EqualizerSettings) => {
       saveEqualizerSettings(settings);
       setEqualizerSettingsState(settings);
       initWebAudio();
-      const filters = filterNodesRef.current;
-      if (filters && filters.length > 0) {
-        const isBypassed = !isCurrentSourceEligibleRef.current || !settings.enabled;
-        const targetGains = getEffectiveBiquadGains(settings, isBypassed);
-        filters.forEach((filter, idx) => {
-          try {
-            filter.gain.value = targetGains[idx] ?? 0;
-          } catch {}
-        });
-      }
+      syncEqNodes(settings, isCurrentSourceEligibleRef.current);
     },
-    [initWebAudio],
+    [initWebAudio, syncEqNodes],
   );
 
   const setEqualizerPreset = useCallback(
@@ -674,18 +679,7 @@ export function useAudioPlayer(options: {
       if (getRecFlag("webAudioEq")) {
         const isEligible = isSourceWebAudioEligible(url);
         isCurrentSourceEligibleRef.current = isEligible;
-        const filters = filterNodesRef.current;
-        if (filters && filters.length > 0) {
-          const targetGains = getEffectiveBiquadGains(
-            equalizerSettingsRef.current,
-            !isEligible || !equalizerSettingsRef.current.enabled,
-          );
-          filters.forEach((filter, idx) => {
-            try {
-              filter.gain.value = targetGains[idx] ?? 0;
-            } catch {}
-          });
-        }
+        syncEqNodes(equalizerSettingsRef.current, isEligible);
       }
 
       setIsLoading(true);
@@ -811,6 +805,7 @@ export function useAudioPlayer(options: {
     },
     [
       initWebAudio,
+      syncEqNodes,
       detectStreamSource,
       clearPendingTimers,
       applySafeVolumeLeveling,

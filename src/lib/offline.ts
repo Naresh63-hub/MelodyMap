@@ -1,5 +1,5 @@
 import type { Track } from "@/lib/library";
-import { hasFullLengthDirectSource } from "./track-stream-policy";
+import { fetchFullAudioBlob, isSaavnCdnUrl } from "./download-audio";
 
 /**
  * Offline music storage. Downloads are saved as blobs in IndexedDB so
@@ -433,7 +433,7 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-/** Fetches a song through our proxy (or verified direct full-length source) and stores it offline, with progress. */
+/** Fetches a song at maximum available quality (targeting 320 kbps) and stores it offline, with progress. */
 export async function downloadTrack(
   track: Track,
   onProgress?: (percent: number) => void,
@@ -442,70 +442,15 @@ export async function downloadTrack(
   const timeoutId = setTimeout(() => controller.abort(), 5 * 60 * 1000); // 5 min timeout
 
   try {
-    let res: Response | null = null;
-
-    // 1. Primary path: Stream proxy (guarantees full-length resolution and fallback chain)
-    try {
-      const proxyRes = await fetch(`/api/stream/${encodeURIComponent(track.id)}`, {
-        signal: controller.signal,
-      });
-      if (proxyRes.ok) {
-        res = proxyRes;
-      }
-    } catch {
-      // Proxy failed; fall back to verified full-length direct source if available
-    }
-
-    // 2. Direct URL fallback: ONLY if full-length provider (JioSaavn, Audius, Jamendo, Archive, Podcast)
-    // Never treat 30-second Deezer preview clips as complete downloads.
-    if (!res && track.previewUrl && hasFullLengthDirectSource(track.id)) {
-      try {
-        const directRes = await fetch(track.previewUrl, {
-          signal: controller.signal,
-        });
-        if (directRes.ok) {
-          res = directRes;
-        }
-      } catch {
-        // Direct fallback also failed
-      }
-    }
-
+    const { blob, resolvedUrl } = await fetchFullAudioBlob(track, {
+      signal: controller.signal,
+      onProgress,
+    });
     clearTimeout(timeoutId);
-
-    if (!res || !res.ok) throw new Error(`Download failed (${res?.status ?? "no response"})`);
-    const total = Number(res.headers.get("content-length")) || 0;
-
-    if (!res.body) {
-      const blob = await res.blob();
-      if (blob.size < 50 * 1024) throw new Error("Downloaded file is incomplete");
-      await saveDownload(track, blob);
-      return;
-    }
-
-    const reader = res.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let received = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (value) {
-        chunks.push(value);
-        received += value.byteLength;
-        if (total > 0 && onProgress) onProgress(Math.round((received / total) * 100));
-      }
-    }
-
-    if (received < 50 * 1024) throw new Error("Downloaded audio file is incomplete");
-
-    const type = res.headers.get("content-type") ?? "audio/mp4";
-    const merged = new Uint8Array(received);
-    let offset = 0;
-    for (const chunk of chunks) {
-      merged.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
-    await saveDownload(track, new Blob([merged], { type }));
+    const trackToSave = isSaavnCdnUrl(resolvedUrl)
+      ? { ...track, previewUrl: resolvedUrl }
+      : track;
+    await saveDownload(trackToSave, blob);
   } catch (err) {
     clearTimeout(timeoutId);
     if ((err as Error).name === "AbortError") {

@@ -141,7 +141,7 @@ import {
 import { useAudioPlayer } from "@/lib/use-audio-player";
 import { useMediaSession } from "@/lib/use-media-session";
 import { listDownloads, removeDownload, saveDownload, hasDownload, type DownloadInfo } from "@/lib/offline";
-import { hasFullLengthDirectSource } from "@/lib/track-stream-policy";
+import { buildProxyDownloadUrl, fetchFullAudioBlob, isSaavnCdnUrl } from "@/lib/download-audio";
 import { cn } from "@/lib/utils";
 import {
   trackExistsIn,
@@ -821,7 +821,7 @@ function savePodcastResumePosition(trackId: string, pos: number) {
             ],
           });
           const writable = await handle.createWritable();
-          const res = await fetch(`/api/stream/${encodeURIComponent(track.id)}`);
+          const res = await fetch(buildProxyDownloadUrl(track));
           if (!res.ok || !res.body) throw new Error("Download stream failed");
           await res.body.pipeTo(writable);
           setMessage(`Saved "${track.title}" to disk`);
@@ -850,74 +850,15 @@ function savePodcastResumePosition(trackId: string, pos: number) {
     setDownloadProgress((prev) => ({ ...prev, [track.id]: 10 }));
     setActiveDownloadTrack({ track, isDone: false });
     try {
-      let res: Response | null = null;
+      const { blob, resolvedUrl } = await fetchFullAudioBlob(track, {
+        onProgress: (pct) => {
+          setDownloadProgress((prev) => ({ ...prev, [track.id]: pct }));
+        },
+      });
 
-      // 1. Fast Direct Path: If the track has a direct full-length CDN source (JioSaavn, Audius, Jamendo, Archive, Podcast),
-      // fetch directly from CDN — connects in 50ms without server proxy bottleneck.
-      if (track.previewUrl && hasFullLengthDirectSource(track.id)) {
-        try {
-          const directRes = await fetch(track.previewUrl);
-          if (directRes.ok) {
-            res = directRes;
-          }
-        } catch (directErr) {
-          console.warn("[MelodyMap] Direct previewUrl download attempt failed, falling back to proxy", directErr);
-        }
-      }
-
-      // 2. Stream proxy path: Used when direct URL is absent or failed (guarantees full resolution and fallback chain)
-      if (!res) {
-        try {
-          const proxyRes = await fetch(`/api/stream/${encodeURIComponent(track.id)}`);
-          if (proxyRes.ok) {
-            res = proxyRes;
-          }
-        } catch (proxyErr) {
-          console.warn("[MelodyMap] Stream proxy download attempt failed", proxyErr);
-        }
-      }
-
-      // 3. Last fallback: Check direct previewUrl if not already tried
-      if (!res && track.previewUrl && hasFullLengthDirectSource(track.id)) {
-        try {
-          const directRes = await fetch(track.previewUrl);
-          if (directRes.ok) {
-            res = directRes;
-          }
-        } catch {}
-      }
-
-      if (!res || !res.ok) throw new Error("Download failed");
-
-      let blob: Blob;
-      const contentLength = res.headers.get("content-length");
-      const totalBytes = contentLength ? parseInt(contentLength, 10) : 0;
-
-      if (res.body) {
-        const reader = res.body.getReader();
-        const chunks: BlobPart[] = [];
-        let receivedBytes = 0;
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          if (value) {
-            chunks.push(value as unknown as BlobPart);
-            receivedBytes += value.length;
-            const pct =
-              totalBytes > 0
-                ? Math.min(99, Math.round((receivedBytes / totalBytes) * 100))
-                : Math.min(95, 10 + Math.round((receivedBytes / (4 * 1024 * 1024)) * 85));
-            setDownloadProgress((prev) => ({ ...prev, [track.id]: pct }));
-          }
-        }
-        blob = new Blob(chunks, { type: res.headers.get("content-type") || "audio/mp4" });
-      } else {
-        blob = await res.blob();
-      }
-
-      if (blob.size < 50 * 1024) {
-        throw new Error("Downloaded audio file is incomplete");
-      }
+      const savedTrack: Track = isSaavnCdnUrl(resolvedUrl)
+        ? { ...track, previewUrl: resolvedUrl }
+        : track;
 
       let imgBlob: Blob | undefined;
       if (track.thumbnail && track.thumbnail.startsWith("http")) {
@@ -928,11 +869,11 @@ function savePodcastResumePosition(trackId: string, pos: number) {
       }
 
       // 1. Save to in-app offline storage (IndexedDB)
-      await saveDownload(track, blob, imgBlob);
+      await saveDownload(savedTrack, blob, imgBlob);
       setDownloadedIds((prev) => new Set([...prev, track.id]));
       setDownloadedTracks((prev) => {
         if (prev.some((t) => t.id === track.id)) return prev;
-        return [track, ...prev];
+        return [savedTrack, ...prev];
       });
 
       // 2. Trigger direct file download to device storage (.m4a/.mp3)
