@@ -220,8 +220,8 @@ export function AppUpdateModal({
       <div
         className={cn(
           "w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl p-6 sm:p-7 shadow-2xl relative",
-          "bg-[#FAF8FF] dark:bg-[#181126] border border-[#E5DDF5] dark:border-[#3A2D54]",
-          "text-[#211536] dark:text-white transition-all transform animate-in zoom-in-95 duration-200"
+          "bg-[#FAF8FF] border border-[#E5DDF5]",
+          "text-[#211536] transition-all transform animate-in zoom-in-95 duration-200"
         )}
       >
         {/* Close / Dismiss button (top right) */}
@@ -230,7 +230,7 @@ export function AppUpdateModal({
             type="button"
             onClick={handleDismissLater}
             aria-label="Close update modal"
-            className="absolute top-5 right-5 p-2 rounded-full text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer"
+            className="absolute top-5 right-5 p-2 rounded-full text-muted-foreground hover:text-foreground hover:bg-black/5 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -251,8 +251,8 @@ export function AppUpdateModal({
             className={cn(
               "inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold mt-2",
               hasUpdateAvailable
-                ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300"
-                : "bg-violet-500/10 dark:bg-violet-500/20 text-violet-600 dark:text-violet-300",
+                ? "bg-emerald-500/15 text-emerald-600"
+                : "bg-violet-500/10 text-violet-600",
             )}
           >
             <Sparkles className="w-3.5 h-3.5" />
@@ -264,14 +264,14 @@ export function AppUpdateModal({
           </h2>
 
           {hasUpdateAvailable && (
-            <p className="text-xs sm:text-sm text-[#635679] dark:text-zinc-300 max-w-sm leading-relaxed">
+            <p className="text-xs sm:text-sm text-[#635679] max-w-sm leading-relaxed">
               A newer version of MelodyMap is available. Download and install the latest version to get the newest fixes and improvements.
             </p>
           )}
 
           {/* Version Pill comparison */}
-          <div className="flex items-center gap-2 text-xs font-medium text-[#746A85] dark:text-[#C3A5FF]">
-            <span className="px-2.5 py-1 rounded-lg bg-black/5 dark:bg-white/5">
+          <div className="flex items-center gap-2 text-xs font-medium text-[#746A85]">
+            <span className="px-2.5 py-1 rounded-lg bg-black/5">
               Current: v{currentVersion}
             </span>
             <span>→</span>
@@ -279,7 +279,7 @@ export function AppUpdateModal({
               v{activeRelease.version}
             </span>
             {formattedSize && (
-              <span className="px-2 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-semibold text-[11px]">
+              <span className="px-2 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 font-semibold text-[11px]">
                 {formattedSize}
               </span>
             )}
@@ -287,17 +287,17 @@ export function AppUpdateModal({
         </div>
 
         {/* Changelog Card */}
-        <div className="rounded-2xl bg-white dark:bg-[#231838] border border-[#E5DDF5] dark:border-[#3A2D54] p-4 mb-4 shadow-xs">
+        <div className="rounded-2xl bg-white border border-[#E5DDF5] p-4 mb-4 shadow-xs">
           <div className="flex items-center gap-2 mb-3">
             <div className="w-2 h-2 rounded-full bg-violet-500" />
             <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
               What&apos;s New in this build
             </h3>
           </div>
-          <ul className="space-y-2 text-xs sm:text-sm text-[#211536] dark:text-zinc-200">
+          <ul className="space-y-2 text-xs sm:text-sm text-[#211536]">
             {changelog.map((item, idx) => (
               <li key={idx} className="flex items-start gap-2.5 leading-relaxed">
-                <CheckCircle2 className="w-4 h-4 text-violet-600 dark:text-violet-400 shrink-0 mt-0.5" />
+                <CheckCircle2 className="w-4 h-4 text-violet-600 shrink-0 mt-0.5" />
                 <span>{item}</span>
               </li>
             ))}
@@ -306,9 +306,9 @@ export function AppUpdateModal({
 
         {/* Permission Required Banner */}
         {permissionRequired && (
-          <div className="rounded-2xl p-4 mb-4 bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-200 space-y-2">
+          <div className="rounded-2xl p-4 mb-4 bg-amber-500/10 border border-amber-500/30 text-amber-800 space-y-2">
             <div className="flex items-center gap-2 font-semibold text-xs sm:text-sm">
-              <Settings className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+              <Settings className="w-4 h-4 text-amber-600 shrink-0" />
               <span>Permission Required for In-App Install</span>
             </div>
             <p className="text-xs leading-relaxed opacity-90">
@@ -325,7 +325,7 @@ export function AppUpdateModal({
               <button
                 type="button"
                 onClick={handleInstallNowAfterPermission}
-                className="flex-1 py-2 px-3 rounded-xl border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-900 dark:text-amber-100 text-xs font-semibold transition-colors cursor-pointer"
+                className="flex-1 py-2 px-3 rounded-xl border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-900 text-xs font-semibold transition-colors cursor-pointer"
               >
                 Install Now
               </button>
@@ -335,9 +335,9 @@ export function AppUpdateModal({
 
         {/* Download Ready / Completed Confirmation Banner */}
         {installReady && !downloading && !errorMessage && (
-          <div className="rounded-2xl p-4 mb-4 bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 space-y-1.5">
+          <div className="rounded-2xl p-4 mb-4 bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 space-y-1.5">
             <div className="flex items-center gap-2 font-semibold text-xs sm:text-sm">
-              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
               <span>{statusMessage || "Download complete!"}</span>
             </div>
             <p className="text-[11px] leading-relaxed opacity-90">
@@ -350,9 +350,9 @@ export function AppUpdateModal({
 
         {/* Error message Banner */}
         {errorMessage && (
-          <div className="rounded-2xl p-4 mb-4 bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 space-y-2">
+          <div className="rounded-2xl p-4 mb-4 bg-rose-500/10 border border-rose-500/30 text-rose-700 space-y-2">
             <div className="flex items-center gap-2 font-semibold text-xs sm:text-sm">
-              <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400" />
+              <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
               <span>Update could not be completed</span>
             </div>
             <p className="text-xs leading-relaxed opacity-90">{errorMessage}</p>
@@ -380,9 +380,9 @@ export function AppUpdateModal({
 
         {/* Downloading / Installing Progress Bar */}
         {downloading && (
-          <div className="space-y-3 mb-4 p-4 rounded-2xl bg-violet-500/5 dark:bg-violet-500/10 border border-violet-500/20">
+          <div className="space-y-3 mb-4 p-4 rounded-2xl bg-violet-500/5 border border-violet-500/20">
             <div className="flex items-center justify-between text-xs font-semibold">
-              <span className="text-violet-600 dark:text-violet-300 flex items-center gap-1.5">
+              <span className="text-violet-600 flex items-center gap-1.5">
                 <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                 {statusMessage || "Downloading APK..."}
               </span>
@@ -390,7 +390,7 @@ export function AppUpdateModal({
             </div>
 
             {/* Progress bar line */}
-            <div className="w-full h-2 rounded-full bg-violet-200 dark:bg-violet-950/60 overflow-hidden">
+            <div className="w-full h-2 rounded-full bg-violet-200 overflow-hidden">
               <div
                 className="h-full bg-gradient-to-r from-violet-600 to-indigo-500 transition-all duration-200 rounded-full"
                 style={{ width: `${Math.max(progress, 5)}%` }}
@@ -407,7 +407,7 @@ export function AppUpdateModal({
 
         {/* PWA Installed Confirmation */}
         {pwaInstallSuccess && (
-          <div className="rounded-2xl p-3 mb-4 bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 flex items-center gap-2 text-xs font-semibold">
+          <div className="rounded-2xl p-3 mb-4 bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 flex items-center gap-2 text-xs font-semibold">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span>MelodyMap installed successfully to your home screen!</span>
           </div>
@@ -452,7 +452,7 @@ export function AppUpdateModal({
                 download={`MelodyMap-v${activeRelease.version}.apk`}
                 target={isNative ? "_blank" : undefined}
                 rel="noopener noreferrer"
-                className="text-[11px] text-violet-600 dark:text-violet-400 hover:underline flex items-center gap-1 font-medium cursor-pointer"
+                className="text-[11px] text-violet-600 hover:underline flex items-center gap-1 font-medium cursor-pointer"
               >
                 <span>Direct APK Download Link</span>
                 <ExternalLink className="w-3 h-3" />
@@ -462,7 +462,7 @@ export function AppUpdateModal({
             <button
               type="button"
               onClick={handleDismissLater}
-              className="w-full py-2 px-4 rounded-2xl text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer text-center mt-1"
+              className="w-full py-2 px-4 rounded-2xl text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-black/5 transition-colors cursor-pointer text-center mt-1"
             >
               {hasUpdateAvailable ? "Remind Me Later" : "Close"}
             </button>

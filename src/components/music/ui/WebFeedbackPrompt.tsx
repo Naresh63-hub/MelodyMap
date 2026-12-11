@@ -86,11 +86,11 @@ export function WebFeedbackPrompt({
     <div
       role="region"
       aria-label="Experience Feedback"
-      className="fixed bottom-24 right-4 sm:right-6 max-lg:bottom-[calc(142px+var(--mm-inset-bottom,0px))] z-40 max-w-sm w-[calc(100vw-2rem)] sm:w-96 rounded-2xl border border-[#E9DDFD] dark:border-purple-800/40 bg-white/95 dark:bg-[#160F29]/95 backdrop-blur-xl p-4 shadow-2xl shadow-purple-950/15 text-[#1A1033] dark:text-white animate-slide-up pointer-events-auto"
+      className="fixed bottom-24 right-4 sm:right-6 max-lg:bottom-[calc(142px+var(--mm-inset-bottom,0px))] z-40 max-w-sm w-[calc(100vw-2rem)] sm:w-96 rounded-2xl border border-[#E9DDFD] bg-white/95 backdrop-blur-xl p-4 shadow-2xl shadow-purple-950/15 text-[#1A1033] animate-slide-up pointer-events-auto"
     >
       {submitted ? (
         <div className="py-3 flex items-center gap-3">
-          <div className="h-9 w-9 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+          <div className="h-9 w-9 rounded-full bg-emerald-500/15 text-emerald-600 flex items-center justify-center shrink-0">
             <Check className="h-5 w-5 stroke-[2.5]" />
           </div>
           <div>
@@ -123,7 +123,7 @@ export function WebFeedbackPrompt({
             </button>
           </div>
 
-          <p className="text-xs text-[#716A80] dark:text-[#A69ABD]">
+          <p className="text-xs text-[#716A80]">
             {isNewListener
               ? "How is your first impression of MelodyMap so far?"
               : "How is your listening experience so far?"}

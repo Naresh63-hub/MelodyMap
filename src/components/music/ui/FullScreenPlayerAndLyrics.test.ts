@@ -37,14 +37,13 @@ describe("FullScreenPlayer (Now Playing Screen)", () => {
       })
     );
 
-    // Root element should not have standalone "dark" class that forces dark mode
+    // Root element renders strictly in Purple Dream light mode without any dark classes
     const rootClassMatch = html.match(/^<div[^>]*class="([^"]*)"/);
     const rootClasses = rootClassMatch?.[1] ? rootClassMatch[1].split(/\s+/) : [];
     expect(rootClasses).not.toContain("dark");
+    expect(html).not.toMatch(/\bdark:/);
     expect(html).toContain("bg-[#FAF8FF]");
-    expect(html).toContain("dark:bg-[#0b0813]");
     expect(html).toContain("text-[#211536]");
-    expect(html).toContain("dark:text-white");
   });
 
   it("renders the playback source label beneath Now Playing (e.g. Daily Mix, Fresh Mix, Made For You, Explore)", () => {
@@ -227,24 +226,23 @@ describe("LyricsPanel (Lyrics Screen)", () => {
       })
     );
 
-    // Root element should not have standalone "dark" class that forces dark mode
+    // Root element renders strictly in Light Theme without dark variants
     const rootClassMatch = html.match(/^<div[^>]*class="([^"]*)"/);
     const rootClasses = rootClassMatch?.[1] ? rootClassMatch[1].split(/\s+/) : [];
     expect(rootClasses).not.toContain("dark");
+    expect(html).not.toMatch(/\bdark:/);
     expect(html).toContain("bg-[#FAF8FF]");
-    expect(html).toContain("dark:bg-[#130d22]/95");
     expect(html).toContain("text-[#211536]");
-    expect(html).toContain("dark:text-white");
 
     // Safe area top padding below Android status bar
     expect(html).toContain("padding-top:max(calc(var(--mm-inset-top, 0px) + 0.875rem), 2.5rem)");
 
     // Header background is white in light theme
-    expect(html).toContain("bg-white dark:bg-[#171128]");
+    expect(html).toContain("bg-white");
 
     // Rounded search bar input starts below header
-    expect(html).toContain("rounded-full bg-[#F1EBFF] dark:bg-chip");
-    expect(html).toContain("border-[#E5DDF5] dark:border-hair");
+    expect(html).toContain("rounded-full bg-[#F1EBFF]");
+    expect(html).toContain("border-[#E5DDF5]");
   });
 
   it("highlights currently playing lyric clearly with #8B5CF6 background and #A78BFA border", () => {

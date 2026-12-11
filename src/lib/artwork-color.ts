@@ -52,9 +52,9 @@ export function getRelativeLuminance(rgb: RGB): number {
 }
 
 /**
- * Clamps color luminance so accents maintain high readability on dark backgrounds.
+ * Clamps color luminance so accents stay rich and legible on light backgrounds (#FAF9FF / #FFFFFF).
  */
-export function clampReadableLuminance(rgb: RGB, minLum = 0.22, maxLum = 0.75): RGB {
+export function clampReadableLuminance(rgb: RGB, minLum = 0.2, maxLum = 0.52): RGB {
   let { r, g, b } = rgb;
   const lum = getRelativeLuminance({ r, g, b });
 

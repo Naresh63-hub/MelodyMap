@@ -1882,6 +1882,212 @@ const DailyMixInput = z.object({
  * throughout the day (seeded by YYYY-MM-DD), automatically rotates at midnight,
  * and refreshes with fresh picks whenever a refreshNonce is supplied.
  */
+export function selectDailyMixQueries(options: {
+  languages: string[];
+  artists: string[];
+  recentSeeds: string[];
+  affinityArtists?: string[] | undefined;
+  penalizedArtists?: string[] | undefined;
+  primaryLanguage?: string | undefined;
+  languageWeights?: Record<string, number> | undefined;
+  languageQuotas?: boolean | undefined;
+  topComposers?: string[] | undefined;
+  topSoundtracks?: string[] | undefined;
+  liked?: readonly string[] | undefined;
+  downloaded?: readonly string[] | undefined;
+  isNewUser: boolean;
+  dateSeed: string;
+  refreshNonce?: string | number | undefined;
+  page: number;
+}): {
+  pickedQueries: string[];
+  exploratoryBackfillQueries: string[];
+  queryPage: number;
+  refreshShift: number;
+} {
+  const { languages, artists, recentSeeds, isNewUser, dateSeed, refreshNonce, page } = options;
+  const toLabelTracks = (labels?: readonly string[]) =>
+    (labels ?? []).map((l) => ({ title: l.split(" — ")[0] || l, artist: extractArtistFromLabel(l) }));
+
+  const { newQueries, oldQueries } = getDynamicQueries(languages, artists, {
+    recentSeedArtists: recentSeeds,
+    affinityArtists: options.affinityArtists,
+    penalizedArtists: options.penalizedArtists,
+    primaryLanguage: options.primaryLanguage,
+    languageWeights: options.languageWeights,
+    languageQuotas: options.languageQuotas,
+    topComposers: options.topComposers,
+    topSoundtracks: options.topSoundtracks,
+    likedTracks: toLabelTracks(options.liked),
+    downloadedTracks: toLabelTracks(options.downloaded),
+  });
+
+  // Clamp JioSaavn search pagination to pages 1..3; deeper pages exhaust niche artist queries.
+  const queryPage = Math.max(1, Math.min(3, page));
+  const isRefresh = Boolean(refreshNonce);
+  const refreshShift = computeRefreshShift(refreshNonce, 11) + (page > 1 ? page : 0);
+
+  const primaryLangResolved =
+    options.primaryLanguage && languages.some((l) => l.toLowerCase() === options.primaryLanguage?.toLowerCase())
+      ? options.primaryLanguage
+      : languages[0] || "";
+  const { newSeeds, oldSeeds } = buildRecentTasteSeedQueries({
+    recentSeedArtists: recentSeeds.length > 0 ? recentSeeds : artists.slice(0, 4),
+    liked: options.liked,
+    downloaded: options.downloaded,
+    topComposers: options.topComposers,
+    topSoundtracks: options.topSoundtracks,
+    penalizedArtists: options.penalizedArtists,
+    primaryLang: primaryLangResolved,
+    refreshShift,
+  });
+
+  const newBatchSize = isRefresh ? 6 : 4;
+  const oldBatchSize = isRefresh ? 5 : 4;
+
+  const pickedNew = isNewUser
+    ? (isRefresh
+        ? shuffleArray(rotateItems(newQueries, refreshShift)).slice(0, newBatchSize)
+        : seededShuffleArray(newQueries, `${dateSeed}-new`).slice(0, newBatchSize))
+    : selectSeededBatchQueries(
+        newSeeds,
+        isRefresh ? newQueries : seededShuffleArray(newQueries, `${dateSeed}-new`),
+        newBatchSize,
+        Math.min(2, newSeeds.length),
+        refreshShift,
+        isRefresh,
+      );
+
+  let pickedQueries: string[];
+  if (isNewUser) {
+    const popularQueries: string[] = [];
+    const activeLangs = languages.length > 0 ? languages : ["Telugu", "Hindi", "Tamil", "English", "Punjabi"];
+    for (const lang of activeLangs) {
+      const langArtists = LANGUAGE_ARTISTS[lang] || [];
+      const topLangArtists = rotateItems(langArtists, refreshShift).slice(0, 5);
+      for (const a of topLangArtists) {
+        popularQueries.push(`${a} soundtrack songs`);
+        popularQueries.push(`${a} melody songs`);
+      }
+      popularQueries.push(`${lang} soundtrack hits`);
+      popularQueries.push(`${lang} super hits`);
+      popularQueries.push(`${lang} melody mix`);
+    }
+    const pickedPopular = isRefresh
+      ? shuffleArray(rotateItems(popularQueries, refreshShift)).slice(0, 5)
+      : seededShuffleArray(popularQueries, `${dateSeed}-popular`).slice(0, 4);
+    pickedQueries = [...new Set([...pickedNew, ...pickedPopular])];
+  } else {
+    const pickedOld = selectSeededBatchQueries(
+      oldSeeds,
+      isRefresh ? oldQueries : seededShuffleArray(oldQueries, `${dateSeed}-old`),
+      oldBatchSize,
+      Math.min(2, oldSeeds.length),
+      refreshShift,
+      isRefresh,
+    );
+    const mixTemplates = isRefresh
+      ? [
+          "hit songs",
+          "melody songs",
+          "latest songs",
+          "movie songs",
+          "super hit songs",
+          "acoustic songs",
+          "duet songs",
+          "love songs",
+          "soundtrack",
+        ]
+      : ["hit songs", "melody songs", "latest songs", "movie songs", "super hit songs"];
+    const artistMixQueries: string[] = [];
+    artists.slice(0, 8).forEach((art, idx) => {
+      const tpl1 = mixTemplates[(refreshShift + idx) % mixTemplates.length]!;
+      const tpl2 = mixTemplates[(refreshShift + idx + 3) % mixTemplates.length]!;
+      artistMixQueries.push(`${art} ${tpl1}`);
+      artistMixQueries.push(`${art} ${tpl2}`);
+    });
+    const pickedArtistMix = isRefresh
+      ? shuffleArray(rotateItems(artistMixQueries, refreshShift)).slice(0, 7)
+      : seededShuffleArray(artistMixQueries, `${dateSeed}-art`).slice(0, 5);
+
+    const activeLangs = languages.length > 0 ? languages : ["Telugu", "Hindi", "Tamil", "English", "Punjabi"];
+    const adjacentQueries: string[] = [];
+    if (isRefresh) {
+      const penalizedSet = new Set((options.penalizedArtists ?? []).map((a) => norm(a)));
+      const seenArt = new Set(artists.map((a) => norm(a)));
+      for (const lang of activeLangs.slice(0, 2)) {
+        const pool = [...(COMPOSERS_BY_LANGUAGE[lang] || []), ...(LANGUAGE_ARTISTS[lang] || [])]
+          .filter((a) => !seenArt.has(norm(a)) && !penalizedSet.has(norm(a)));
+        for (const a of rotateItems(pool, refreshShift + page).slice(0, 2)) {
+          adjacentQueries.push(`${a} ${lang} songs`);
+        }
+      }
+    }
+
+    pickedQueries = [...new Set([...pickedNew, ...pickedOld, ...pickedArtistMix, ...adjacentQueries])];
+  }
+
+  const pickedSet = new Set(pickedQueries.map((q) => q.trim().toLowerCase()));
+  const exploratoryBackfillQueries = rotateItems([...newQueries, ...oldQueries], refreshShift + page * 3)
+    .filter((q) => !pickedSet.has(q.trim().toLowerCase()))
+    .slice(0, 6);
+
+  return { pickedQueries, exploratoryBackfillQueries, queryPage, refreshShift };
+}
+
+export function filterDailyMixCandidates(
+  candidates: readonly Track[],
+  options: {
+    liked?: readonly string[] | undefined;
+    downloaded?: readonly string[] | undefined;
+    disliked?: readonly string[] | undefined;
+    penalizedArtists?: readonly string[] | undefined;
+    exclude?: readonly string[] | undefined;
+    recentSeenIds?: readonly string[] | undefined;
+    languages?: readonly string[] | undefined;
+    isNewUser?: boolean | undefined;
+    relaxRecentSeen?: boolean | undefined;
+  },
+): Track[] {
+  const likedSet = buildTrackLabelExclusionSet(options.liked ?? []);
+  const downloadedSet = buildTrackLabelExclusionSet(options.downloaded ?? []);
+  const dislikedSet = buildTrackLabelExclusionSet(options.disliked ?? []);
+  const strictExcludeSet = buildTrackLabelExclusionSet(options.exclude ?? []);
+  const recentSeenSet = new Set((options.recentSeenIds ?? []).map((id) => id.toLowerCase().trim()).filter(Boolean));
+  const penalizedSet = new Set((options.penalizedArtists ?? []).map((a) => norm(a)));
+  const languages = (options.languages ?? []).map((l) => l.trim()).filter(Boolean);
+  const isNewUser = Boolean(options.isNewUser);
+  const relaxRecentSeen = Boolean(options.relaxRecentSeen);
+
+  const seenIds = new Set<string>();
+  const seenKeys = new Set<string>();
+  const out: Track[] = [];
+
+  for (const t of candidates) {
+    if (!t || !t.id || seenIds.has(t.id)) continue;
+    const key = getTrackDedupeKey(t.title, t.artist);
+    if (key && seenKeys.has(key)) continue;
+    const artKey = norm(t.artist);
+    if (penalizedSet.has(artKey) || penalizedSet.has(normalizeArtistAlias(t.artist))) continue;
+    if (!relaxRecentSeen && recentSeenSet.size > 0 && recentSeenSet.has(t.id.toLowerCase().trim())) continue;
+    if (
+      matchesExclusionSet(t.title, t.artist, t.id, likedSet) ||
+      matchesExclusionSet(t.title, t.artist, t.id, downloadedSet) ||
+      matchesExclusionSet(t.title, t.artist, t.id, dislikedSet) ||
+      matchesExclusionSet(t.title, t.artist, t.id, strictExcludeSet)
+    ) {
+      continue;
+    }
+    if (isNewUser && isOldEraTrack(t)) continue;
+    if (languages.length > 0 && !isLanguageConsistent(t, languages)) continue;
+    if (!isOriginalSong(t)) continue;
+    if (key) seenKeys.add(key);
+    seenIds.add(t.id);
+    out.push(t);
+  }
+  return out;
+}
+
 export const getDailyMix = createServerFn({ method: "POST" })
   .validator((input: unknown) => DailyMixInput.parse(input))
   .handler(async ({ data }) => {
@@ -1909,141 +2115,64 @@ export const getDailyMix = createServerFn({ method: "POST" })
       (data.downloaded?.length ?? 0) > 0 ||
       (data.affinityArtists?.length ?? 0) > 0;
     const isNewUser = Boolean(data.isNewUser ?? !hasTaste);
-    const toLabelTracks = (labels?: readonly string[]) =>
-      (labels ?? []).map((l) => ({ title: l.split(" — ")[0] || l, artist: extractArtistFromLabel(l) }));
-
-    const { newQueries, oldQueries } = getDynamicQueries(languages, artists, {
-      recentSeedArtists: recentSeeds,
-      affinityArtists: data.affinityArtists,
-      penalizedArtists: data.penalizedArtists,
-      primaryLanguage: data.primaryLanguage,
-      languageWeights: data.languageWeights,
-      languageQuotas: data.languageQuotas,
-      topComposers: data.topComposers,
-      topSoundtracks: data.topSoundtracks,
-      likedTracks: toLabelTracks(data.liked),
-      downloadedTracks: toLabelTracks(data.downloaded),
-    });
-
     const page = data.page ?? 1;
-    const refreshShift = computeRefreshShift(data.refreshNonce, 11) + (page > 1 ? page : 0);
 
-    const primaryLangResolved =
-      data.primaryLanguage && languages.some((l) => l.toLowerCase() === data.primaryLanguage?.toLowerCase())
-        ? data.primaryLanguage
-        : languages[0] || "";
-    const { newSeeds, oldSeeds } = buildRecentTasteSeedQueries({
-      recentSeedArtists: recentSeeds.length > 0 ? recentSeeds : artists.slice(0, 4),
-      liked: data.liked,
-      downloaded: data.downloaded,
-      topComposers: data.topComposers,
-      topSoundtracks: data.topSoundtracks,
-      penalizedArtists: data.penalizedArtists,
-      primaryLang: primaryLangResolved,
-      refreshShift,
-    });
-
-    // Pick dynamic new queries (guaranteeing recent liked/downloaded seeds when user has taste)
-    const pickedNew = isNewUser
-      ? (data.refreshNonce
-          ? shuffleArray(rotateItems(newQueries, refreshShift)).slice(0, 4)
-          : seededShuffleArray(newQueries, `${dateSeed}-new`).slice(0, 4))
-      : selectSeededBatchQueries(
-          newSeeds,
-          data.refreshNonce ? newQueries : seededShuffleArray(newQueries, `${dateSeed}-new`),
-          4,
-          Math.min(2, newSeeds.length),
-          refreshShift,
-          Boolean(data.refreshNonce),
-        );
-
-    let pickedQueries: string[];
-    if (isNewUser) {
-      const popularQueries: string[] = [];
-      const activeLangs = languages.length > 0 ? languages : ["Telugu", "Hindi", "Tamil", "English", "Punjabi"];
-      for (const lang of activeLangs) {
-        const langArtists = LANGUAGE_ARTISTS[lang] || [];
-        const topLangArtists = rotateItems(langArtists, refreshShift).slice(0, 4);
-        for (const a of topLangArtists) {
-          popularQueries.push(`${a} soundtrack songs`);
-          popularQueries.push(`${a} melody songs`);
-        }
-        popularQueries.push(`${lang} soundtrack hits`);
-        popularQueries.push(`${lang} super hits`);
-        popularQueries.push(`${lang} melody mix`);
-      }
-      const pickedPopular = data.refreshNonce
-        ? shuffleArray(rotateItems(popularQueries, refreshShift)).slice(0, 4)
-        : seededShuffleArray(popularQueries, `${dateSeed}-popular`).slice(0, 4);
-      pickedQueries = [...pickedNew, ...pickedPopular];
-    } else {
-      const pickedOld = selectSeededBatchQueries(
-        oldSeeds,
-        data.refreshNonce ? oldQueries : seededShuffleArray(oldQueries, `${dateSeed}-old`),
-        4,
-        Math.min(2, oldSeeds.length),
-        refreshShift,
-        Boolean(data.refreshNonce),
-      );
-      // Generate artist-specific mix queries using original soundtrack/track keywords
-      // (avoiding "best of ..." compilation albums which are filtered out by isOriginalSong)
-      const mixTemplates = ["hit songs", "melody songs", "latest songs", "movie songs", "super hit songs"];
-      const artistMixQueries: string[] = [];
-      artists.slice(0, 8).forEach((art, idx) => {
-        const tpl1 = mixTemplates[(refreshShift + idx) % mixTemplates.length]!;
-        const tpl2 = mixTemplates[(refreshShift + idx + 2) % mixTemplates.length]!;
-        artistMixQueries.push(`${art} ${tpl1}`);
-        artistMixQueries.push(`${art} ${tpl2}`);
+    const { pickedQueries, exploratoryBackfillQueries, queryPage, refreshShift } =
+      selectDailyMixQueries({
+        languages,
+        artists,
+        recentSeeds,
+        affinityArtists: data.affinityArtists,
+        penalizedArtists: data.penalizedArtists,
+        primaryLanguage: data.primaryLanguage,
+        languageWeights: data.languageWeights,
+        languageQuotas: data.languageQuotas,
+        topComposers: data.topComposers,
+        topSoundtracks: data.topSoundtracks,
+        liked: data.liked,
+        downloaded: data.downloaded,
+        isNewUser,
+        dateSeed,
+        refreshNonce: data.refreshNonce,
+        page,
       });
-      const pickedArtistMix = data.refreshNonce
-        ? shuffleArray(rotateItems(artistMixQueries, refreshShift)).slice(0, 6)
-        : seededShuffleArray(artistMixQueries, `${dateSeed}-art`).slice(0, 5);
-      pickedQueries = [...new Set([...pickedNew, ...pickedOld, ...pickedArtistMix])];
-    }
 
-    const queryCandidates = await runQueryBatch(pickedQueries, 20, true, bypassCache, page);
+    const filterStrict = (pool: readonly Track[], relaxRecentSeen = false) =>
+      filterDailyMixCandidates(pool, {
+        liked: data.liked,
+        downloaded: data.downloaded,
+        disliked: data.disliked,
+        penalizedArtists: data.penalizedArtists,
+        exclude: data.exclude,
+        recentSeenIds: data.recentSeenIds,
+        languages,
+        isNewUser,
+        relaxRecentSeen,
+      });
 
-    const seenIds = new Set<string>();
-    const seenKeys = new Set<string>();
-    const deduplicatedCandidates: Track[] = [];
+    const allFetchedCandidates: Track[] = await runQueryBatch(pickedQueries, 20, true, bypassCache, queryPage);
+    let deduplicatedCandidates = filterStrict(allFetchedCandidates, false);
 
-    const likedSet = buildTrackLabelExclusionSet(data.liked ?? []);
-    const downloadedSet = buildTrackLabelExclusionSet(data.downloaded ?? []);
-    const dislikedSet = buildTrackLabelExclusionSet(data.disliked ?? []);
-    const penalizedSet = new Set((data.penalizedArtists ?? []).map((a) => norm(a)));
-    const excludeSet = buildTrackLabelExclusionSet([
-      ...(data.exclude ?? []),
-      ...(data.recentSeenIds ?? []),
-    ]);
-
-    const addCandidateIfEligible = (t: Track) => {
-      if (!t || !t.id || seenIds.has(t.id)) return;
-      const key = getTrackDedupeKey(t.title, t.artist);
-      if (key && seenKeys.has(key)) return;
-      const artKey = norm(t.artist);
-      if (penalizedSet.has(artKey) || penalizedSet.has(normalizeArtistAlias(t.artist))) return;
-      if (
-        matchesExclusionSet(t.title, t.artist, t.id, likedSet) ||
-        matchesExclusionSet(t.title, t.artist, t.id, downloadedSet) ||
-        matchesExclusionSet(t.title, t.artist, t.id, dislikedSet) ||
-        matchesExclusionSet(t.title, t.artist, t.id, excludeSet)
-      ) {
-        return;
+    // First backfill: try page 1 (when queryPage > 1) + expanded exploratory queries before chart fallback
+    if (deduplicatedCandidates.length < count) {
+      const backfillTasks: Promise<Track[]>[] = [];
+      if (queryPage > 1) {
+        backfillTasks.push(runQueryBatch(pickedQueries, 18, true, bypassCache, 1).catch(() => []));
       }
-      if (isNewUser && isOldEraTrack(t)) return;
-      if (languages.length > 0 && !isLanguageConsistent(t, languages)) return;
-      if (!isOriginalSong(t)) return;
-      if (key) seenKeys.add(key);
-      seenIds.add(t.id);
-      deduplicatedCandidates.push(t);
-    };
-
-    for (const t of queryCandidates) {
-      addCandidateIfEligible(t);
+      if (exploratoryBackfillQueries.length > 0) {
+        const expPage = ((page + refreshShift) % 2) + 1;
+        backfillTasks.push(runQueryBatch(exploratoryBackfillQueries, 18, true, bypassCache, expPage).catch(() => []));
+      }
+      if (backfillTasks.length > 0) {
+        const batches = await Promise.all(backfillTasks);
+        for (const batch of batches) {
+          allFetchedCandidates.push(...batch);
+        }
+        deduplicatedCandidates = filterStrict(allFetchedCandidates, false);
+      }
     }
 
-    // Deep catalog backfill when taste queries saturate or exclusions thin the pool:
-    // rotates across language artists, fresh releases, and trending charts at varied pages.
+    // Second backfill: rotated language artists, fresh releases, and trending charts
     if (deduplicatedCandidates.length < count) {
       const { getSaavnNewReleases, getSaavnTrendingSongs } = await import("./providers/saavn");
       const activeLangs = languages.length > 0 ? languages : ["Telugu", "Hindi", "Tamil", "English"];
@@ -2055,7 +2184,7 @@ export const getDailyMix = createServerFn({ method: "POST" })
           rotatedArtistQueries.push(`${art} ${lang} songs`);
         }
       }
-      const deepPage = Math.max(1, ((page + refreshShift) % 4) + 1);
+      const deepPage = Math.max(1, ((page + refreshShift) % 3) + 1);
       const [rotatedTracks, newReleases, trendingHits] = await Promise.all([
         rotatedArtistQueries.length > 0
           ? runQueryBatch(rotatedArtistQueries.slice(0, 6), 15, true, bypassCache, deepPage).catch(() => [])
@@ -2063,16 +2192,13 @@ export const getDailyMix = createServerFn({ method: "POST" })
         getSaavnNewReleases(activeLangs, 25, data.refreshNonce, deepPage).catch(() => []),
         getSaavnTrendingSongs(activeLangs, 25, data.refreshNonce, deepPage).catch(() => []),
       ]);
-      for (const t of [...rotatedTracks, ...(newReleases as Track[]), ...(trendingHits as Track[])]) {
-        addCandidateIfEligible(t);
-      }
+      allFetchedCandidates.push(...rotatedTracks, ...(newReleases as Track[]), ...(trendingHits as Track[]));
+      deduplicatedCandidates = filterStrict(allFetchedCandidates, false);
     }
 
-    if (deduplicatedCandidates.length < Math.min(10, count) && page > 1) {
-      const backfill = await runQueryBatch(pickedQueries, 18, true, bypassCache, 1);
-      for (const t of backfill) {
-        addCandidateIfEligible(t);
-      }
+    // Tier-2 relaxation (mirrors getLocalPicks): relax historical recentSeenIds while preserving prevDailyMix & sibling excludeSet
+    if (deduplicatedCandidates.length < Math.min(12, count)) {
+      deduplicatedCandidates = filterStrict(allFetchedCandidates, true);
     }
 
     const consistent = deduplicatedCandidates;
@@ -2769,6 +2895,9 @@ const MoodPicksInput = z.object({
   mood: z.string().min(1).max(40),
   language: z.string().max(40).optional(),
   languages: z.array(z.string().max(40)).max(10).optional(),
+  refreshNonce: z.union([z.string(), z.number()]).optional(),
+  page: z.number().min(1).max(50).optional(),
+  exclude: z.array(z.string()).max(300).optional(),
 });
 
 /** Curated search per mood — clean 2-3 word queries strictly aligned with user's selected languages. */
@@ -2861,9 +2990,16 @@ export const moodPicks = createServerFn({ method: "POST" })
         ? [data.language.trim()]
         : [];
 
-    const queries = getMoodSearchQueries(data.mood, data.language, selectedLanguages);
+    const baseQueries = getMoodSearchQueries(data.mood, data.language, selectedLanguages);
+    const refreshShift = computeRefreshShift(data.refreshNonce, Math.max(1, baseQueries.length));
+    const queries = data.refreshNonce
+      ? shuffleArray(rotateItems(baseQueries, refreshShift))
+      : baseQueries;
+    const searchPage = Math.max(1, Math.min(3, data.page ?? 1));
+    const excludeSet = buildTrackLabelExclusionSet(data.exclude ?? []);
     const seenIds = new Set<string>();
     const seenKeys = new Set<string>();
+    const rawTracks: Track[] = [];
     const tracks: Track[] = [];
 
     try {
@@ -2872,7 +3008,10 @@ export const moodPicks = createServerFn({ method: "POST" })
       for (const q of queries) {
         if (tracks.length >= 30) break;
         try {
-          const hits = await searchSaavn(q, { limit: 15 });
+          let hits = await searchSaavn(q, { limit: 20, page: searchPage });
+          if (hits.length === 0 && searchPage > 1) {
+            hits = await searchSaavn(q, { limit: 15, page: 1 });
+          }
           for (const t of hits) {
             if (!t?.id || seenIds.has(t.id)) continue;
             // STRICT LANGUAGE CHECK: Reject any song from an unselected language
@@ -2883,13 +3022,18 @@ export const moodPicks = createServerFn({ method: "POST" })
             if (key && seenKeys.has(key)) continue;
             if (key) seenKeys.add(key);
             seenIds.add(t.id);
-            tracks.push(t as Track);
+            rawTracks.push(t as Track);
+            if (!matchesExclusionSet(t.title, t.artist, t.id, excludeSet)) {
+              tracks.push(t as Track);
+            }
           }
         } catch {}
       }
 
-      if (tracks.length > 0) {
-        return { tracks: tracks.slice(0, 35), error: null };
+      const candidateOut = tracks.length >= 8 ? tracks : rawTracks;
+      if (candidateOut.length > 0) {
+        const finalOut = data.refreshNonce ? shuffleArray(candidateOut) : candidateOut;
+        return { tracks: finalOut.slice(0, 35), error: null };
       }
     } catch {}
 
@@ -2901,26 +3045,34 @@ export const moodPicks = createServerFn({ method: "POST" })
         for (const lang of selectedLanguages) {
           if (tracks.length >= 25) break;
           try {
-            const fallbackHits = await searchSaavn(`${lang} top hits`, { limit: 15 });
+            const fallbackHits = await searchSaavn(`${lang} top hits`, { limit: 15, page: searchPage });
             for (const t of fallbackHits) {
               if (!t?.id || seenIds.has(t.id)) continue;
               if (!isLanguageConsistent(t, selectedLanguages)) continue;
               seenIds.add(t.id);
-              tracks.push(t as Track);
+              rawTracks.push(t as Track);
+              if (!matchesExclusionSet(t.title, t.artist, t.id, excludeSet)) {
+                tracks.push(t as Track);
+              }
             }
           } catch {}
         }
       } else {
-        const hits = await searchSaavn(`${data.mood} songs`, { limit: 20 });
+        const hits = await searchSaavn(`${data.mood} songs`, { limit: 20, page: searchPage });
         for (const t of hits) {
           if (!t?.id || seenIds.has(t.id)) continue;
           seenIds.add(t.id);
-          tracks.push(t as Track);
+          rawTracks.push(t as Track);
+          if (!matchesExclusionSet(t.title, t.artist, t.id, excludeSet)) {
+            tracks.push(t as Track);
+          }
         }
       }
 
-      if (tracks.length > 0) {
-        return { tracks: tracks.slice(0, 35), error: null };
+      const candidateOut = tracks.length >= 8 ? tracks : rawTracks;
+      if (candidateOut.length > 0) {
+        const finalOut = data.refreshNonce ? shuffleArray(candidateOut) : candidateOut;
+        return { tracks: finalOut.slice(0, 35), error: null };
       }
     } catch {}
 

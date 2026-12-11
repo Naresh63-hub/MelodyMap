@@ -343,3 +343,38 @@ export function partitionAndRankRefreshedMix<T extends TrackLike>(
   const rankedBackfill = rankFn(backfill);
   return [...rankedFresh, ...rankedBackfill];
 }
+
+/**
+ * Builds bounded exclusion lists for explicit section refreshes (`exclude` + `recentSeenIds`).
+ * Prioritizes the section's own previous tracks ahead of sibling sections and global seen
+ * history so high-cardinality caches never truncate the previous batch past the cap.
+ */
+export function buildRefreshExclusionLists(options: {
+  previousTracks?: readonly TrackLike[] | undefined;
+  otherSectionTracks?: readonly TrackLike[] | undefined;
+  recentSeenIds?: readonly string[] | undefined;
+  formatLabel: (t: TrackLike) => string;
+  isExplicitRefresh: boolean;
+  maxExclude?: number | undefined;
+  maxRecentSeen?: number | undefined;
+}): { excludeLabels: string[]; recentSeenIds: string[] } {
+  const maxExclude = options.maxExclude ?? 250;
+  const maxRecentSeen = options.maxRecentSeen ?? 250;
+  const prevTracks = options.isExplicitRefresh ? (options.previousTracks ?? []) : [];
+  const otherTracks = options.otherSectionTracks ?? [];
+
+  const prevIds = prevTracks.map((t) => t?.id).filter((id): id is string => Boolean(id));
+  const prevLabels = prevTracks.map(options.formatLabel).filter(Boolean);
+  const otherIds = otherTracks.map((t) => t?.id).filter((id): id is string => Boolean(id));
+  const otherLabels = otherTracks.map(options.formatLabel).filter(Boolean);
+
+  const excludeLabels = Array.from(
+    new Set([...prevIds, ...prevLabels, ...otherIds, ...otherLabels]),
+  ).slice(0, maxExclude);
+
+  const recentSeenIds = Array.from(
+    new Set([...prevIds, ...otherIds, ...(options.recentSeenIds ?? [])].filter(Boolean)),
+  ).slice(0, maxRecentSeen);
+
+  return { excludeLabels, recentSeenIds };
+}

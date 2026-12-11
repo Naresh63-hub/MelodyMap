@@ -106,27 +106,27 @@ type FloatingNote = {
 // Full-Screen Floating Musical Notes across all screen zones (Header, Artwork, Title, Controls, Toolbar)
 const FULL_SCREEN_NOTES: FloatingNote[] = [
   // Top Zone (Header / Upper Screen)
-  { symbol: "♪", left: "8%", top: "7%", direction: "up", delay: "0s", duration: "6.5s", size: "text-sm sm:text-base", color: "text-[#8B5CF6]/70 dark:text-[#A78BFA]/70", driftMid: "14px", driftEnd: "-18px", maxOpacity: "0.7" },
-  { symbol: "♫", right: "10%", top: "10%", direction: "down", delay: "1.2s", duration: "7.2s", size: "text-base sm:text-lg", color: "text-[#A78BFA]/75 dark:text-[#C4B5FD]/75", driftMid: "-16px", driftEnd: "20px", maxOpacity: "0.75" },
-  { symbol: "♬", left: "25%", top: "15%", direction: "up", delay: "2.5s", duration: "6.8s", size: "text-xs sm:text-sm", color: "text-[#C4B5FD]/70 dark:text-[#DDD6FE]/70", driftMid: "-12px", driftEnd: "15px", maxOpacity: "0.65" },
-  { symbol: "♩", right: "22%", top: "18%", direction: "up", delay: "3.7s", duration: "7.5s", size: "text-sm", color: "text-[#8B5CF6]/65 dark:text-[#A855F7]/70", driftMid: "16px", driftEnd: "-12px", maxOpacity: "0.7" },
+  { symbol: "♪", left: "8%", top: "7%", direction: "up", delay: "0s", duration: "6.5s", size: "text-sm sm:text-base", color: "text-[#8B5CF6]/70", driftMid: "14px", driftEnd: "-18px", maxOpacity: "0.7" },
+  { symbol: "♫", right: "10%", top: "10%", direction: "down", delay: "1.2s", duration: "7.2s", size: "text-base sm:text-lg", color: "text-[#A78BFA]/75", driftMid: "-16px", driftEnd: "20px", maxOpacity: "0.75" },
+  { symbol: "♬", left: "25%", top: "15%", direction: "up", delay: "2.5s", duration: "6.8s", size: "text-xs sm:text-sm", color: "text-[#C4B5FD]/70", driftMid: "-12px", driftEnd: "15px", maxOpacity: "0.65" },
+  { symbol: "♩", right: "22%", top: "18%", direction: "up", delay: "3.7s", duration: "7.5s", size: "text-sm", color: "text-[#8B5CF6]/65", driftMid: "16px", driftEnd: "-12px", maxOpacity: "0.7" },
 
   // Mid-Upper Zone (Artwork sides)
-  { symbol: "♫", left: "5%", top: "33%", direction: "up", delay: "0.8s", duration: "7.0s", size: "text-lg sm:text-xl", color: "text-[#8B5CF6]/80 dark:text-[#A78BFA]/85", driftMid: "-18px", driftEnd: "22px", maxOpacity: "0.8" },
-  { symbol: "♬", right: "6%", top: "36%", direction: "down", delay: "1.8s", duration: "8.0s", size: "text-xl sm:text-2xl", color: "text-[#A78BFA]/85 dark:text-[#C4B5FD]/85", driftMid: "22px", driftEnd: "-18px", maxOpacity: "0.8" },
-  { symbol: "♪", left: "14%", top: "45%", direction: "up", delay: "3.0s", duration: "6.6s", size: "text-sm sm:text-base", color: "text-[#C4B5FD]/70 dark:text-[#DDD6FE]/75", driftMid: "15px", driftEnd: "-20px", maxOpacity: "0.65" },
-  { symbol: "♫", right: "12%", top: "48%", direction: "up", delay: "4.2s", duration: "7.4s", size: "text-base sm:text-lg", color: "text-[#8B5CF6]/75 dark:text-[#A855F7]/80", driftMid: "-14px", driftEnd: "16px", maxOpacity: "0.75" },
+  { symbol: "♫", left: "5%", top: "33%", direction: "up", delay: "0.8s", duration: "7.0s", size: "text-lg sm:text-xl", color: "text-[#8B5CF6]/80", driftMid: "-18px", driftEnd: "22px", maxOpacity: "0.8" },
+  { symbol: "♬", right: "6%", top: "36%", direction: "down", delay: "1.8s", duration: "8.0s", size: "text-xl sm:text-2xl", color: "text-[#A78BFA]/85", driftMid: "22px", driftEnd: "-18px", maxOpacity: "0.8" },
+  { symbol: "♪", left: "14%", top: "45%", direction: "up", delay: "3.0s", duration: "6.6s", size: "text-sm sm:text-base", color: "text-[#C4B5FD]/70", driftMid: "15px", driftEnd: "-20px", maxOpacity: "0.65" },
+  { symbol: "♫", right: "12%", top: "48%", direction: "up", delay: "4.2s", duration: "7.4s", size: "text-base sm:text-lg", color: "text-[#8B5CF6]/75", driftMid: "-14px", driftEnd: "16px", maxOpacity: "0.75" },
 
   // Lower-Mid Zone (Title / ScrubBar)
-  { symbol: "♩", left: "7%", top: "62%", direction: "down", delay: "0.5s", duration: "7.8s", size: "text-sm", color: "text-[#A78BFA]/70 dark:text-[#C4B5FD]/70", driftMid: "16px", driftEnd: "-14px", maxOpacity: "0.65" },
-  { symbol: "♪", right: "8%", top: "65%", direction: "up", delay: "2.1s", duration: "6.7s", size: "text-base sm:text-lg", color: "text-[#8B5CF6]/75 dark:text-[#A78BFA]/75", driftMid: "-15px", driftEnd: "18px", maxOpacity: "0.75" },
-  { symbol: "♫", left: "22%", top: "72%", direction: "up", delay: "3.4s", duration: "7.2s", size: "text-lg sm:text-xl", color: "text-[#C4B5FD]/75 dark:text-[#DDD6FE]/80", driftMid: "18px", driftEnd: "-16px", maxOpacity: "0.75" },
+  { symbol: "♩", left: "7%", top: "62%", direction: "down", delay: "0.5s", duration: "7.8s", size: "text-sm", color: "text-[#A78BFA]/70", driftMid: "16px", driftEnd: "-14px", maxOpacity: "0.65" },
+  { symbol: "♪", right: "8%", top: "65%", direction: "up", delay: "2.1s", duration: "6.7s", size: "text-base sm:text-lg", color: "text-[#8B5CF6]/75", driftMid: "-15px", driftEnd: "18px", maxOpacity: "0.75" },
+  { symbol: "♫", left: "22%", top: "72%", direction: "up", delay: "3.4s", duration: "7.2s", size: "text-lg sm:text-xl", color: "text-[#C4B5FD]/75", driftMid: "18px", driftEnd: "-16px", maxOpacity: "0.75" },
 
   // Bottom Zone (Controls & Toolbar)
-  { symbol: "♬", right: "18%", top: "79%", direction: "up", delay: "1.0s", duration: "6.9s", size: "text-sm sm:text-base", color: "text-[#8B5CF6]/70 dark:text-[#A855F7]/75", driftMid: "-14px", driftEnd: "16px", maxOpacity: "0.7" },
-  { symbol: "♪", left: "10%", top: "86%", direction: "up", delay: "2.6s", duration: "6.4s", size: "text-base sm:text-lg", color: "text-[#A78BFA]/75 dark:text-[#C4B5FD]/75", driftMid: "16px", driftEnd: "-15px", maxOpacity: "0.75" },
-  { symbol: "♫", right: "7%", top: "89%", direction: "up", delay: "3.8s", duration: "7.1s", size: "text-sm sm:text-base", color: "text-[#8B5CF6]/70 dark:text-[#A78BFA]/70", driftMid: "-12px", driftEnd: "14px", maxOpacity: "0.7" },
-  { symbol: "♩", left: "45%", top: "93%", direction: "up", delay: "4.8s", duration: "7.6s", size: "text-xs sm:text-sm", color: "text-[#C4B5FD]/65 dark:text-[#DDD6FE]/65", driftMid: "10px", driftEnd: "-10px", maxOpacity: "0.6" },
+  { symbol: "♬", right: "18%", top: "79%", direction: "up", delay: "1.0s", duration: "6.9s", size: "text-sm sm:text-base", color: "text-[#8B5CF6]/70", driftMid: "-14px", driftEnd: "16px", maxOpacity: "0.7" },
+  { symbol: "♪", left: "10%", top: "86%", direction: "up", delay: "2.6s", duration: "6.4s", size: "text-base sm:text-lg", color: "text-[#A78BFA]/75", driftMid: "16px", driftEnd: "-15px", maxOpacity: "0.75" },
+  { symbol: "♫", right: "7%", top: "89%", direction: "up", delay: "3.8s", duration: "7.1s", size: "text-sm sm:text-base", color: "text-[#8B5CF6]/70", driftMid: "-12px", driftEnd: "14px", maxOpacity: "0.7" },
+  { symbol: "♩", left: "45%", top: "93%", direction: "up", delay: "4.8s", duration: "7.6s", size: "text-xs sm:text-sm", color: "text-[#C4B5FD]/65", driftMid: "10px", driftEnd: "-10px", maxOpacity: "0.6" },
 ];
 
 type GlowingParticle = {
@@ -333,7 +333,7 @@ export function FullScreenPlayer({
   return (
     <div
       {...dragProps}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#FAF8FF] dark:bg-[#0b0813] text-[#211536] dark:text-white overflow-hidden animate-sheet-up transition-colors duration-200"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#FAF8FF] text-[#211536] overflow-hidden animate-sheet-up transition-colors duration-200"
       style={{
         transform: dragY ? `translateY(${dragY}px)` : undefined,
         opacity: dragY ? 1 - dismissProgress * 0.85 : undefined,
@@ -344,13 +344,13 @@ export function FullScreenPlayer({
     >
       {/* 1. Ambient blurred background artwork */}
       <div
-        className="absolute inset-0 bg-cover bg-center blur-3xl opacity-15 dark:opacity-20 scale-125 transition-all duration-700 pointer-events-none"
+        className="absolute inset-0 bg-cover bg-center blur-3xl opacity-15 scale-125 transition-all duration-700 pointer-events-none"
         style={{
           backgroundImage: `url(${track.thumbnail})`,
         }}
       />
       {/* 2. Theme background gradient */}
-      <div className="absolute inset-0 bg-gradient-to-b from-[#FAF8FF]/85 via-[#FAF8FF]/95 to-[#FAF8FF] dark:from-[#0b0813]/70 dark:via-[#0b0813]/90 dark:to-[#0b0813] pointer-events-none transition-colors duration-200" />
+      <div className="absolute inset-0 bg-gradient-to-b from-[#FAF8FF]/85 via-[#FAF8FF]/95 to-[#FAF8FF] pointer-events-none transition-colors duration-200" />
 
       {/* 3. Full-Screen Continuous Ambient Music Animation Layer (Behind all UI) */}
       <div
@@ -440,16 +440,16 @@ export function FullScreenPlayer({
             type="button"
             onClick={onClose}
             aria-label="Collapse player"
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-white dark:bg-card border border-[#E5DDF5] dark:border-hair text-[#746A85] dark:text-muted-foreground hover:bg-[#F1EBFF] dark:hover:bg-chip hover:text-[#211536] dark:hover:text-foreground transition-all active:scale-95 shadow-xs cursor-pointer"
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-white border border-[#E5DDF5] text-[#746A85] hover:bg-[#F1EBFF] hover:text-[#211536] transition-all active:scale-95 shadow-xs cursor-pointer"
           >
             <ChevronDown className="h-5 w-5" />
           </button>
 
           <div className="text-center px-4 min-w-0">
-            <p className="text-xs sm:text-sm font-semibold tracking-wide text-[#211536] dark:text-foreground">
+            <p className="text-xs sm:text-sm font-semibold tracking-wide text-[#211536]">
               Now Playing
             </p>
-            <p className="text-[11px] font-normal text-[#746A85] dark:text-muted-foreground truncate max-w-[240px] sm:max-w-xs mt-0.5">
+            <p className="text-[11px] font-normal text-[#746A85] truncate max-w-[240px] sm:max-w-xs mt-0.5">
               {playlistName}
             </p>
           </div>
@@ -458,7 +458,7 @@ export function FullScreenPlayer({
             type="button"
             onClick={() => onOpenOptions?.(track)}
             aria-label="Song options"
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-white dark:bg-card border border-[#E5DDF5] dark:border-hair text-[#746A85] dark:text-muted-foreground hover:bg-[#F1EBFF] dark:hover:bg-chip hover:text-[#211536] dark:hover:text-foreground transition-all active:scale-95 shadow-xs cursor-pointer"
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-white border border-[#E5DDF5] text-[#746A85] hover:bg-[#F1EBFF] hover:text-[#211536] transition-all active:scale-95 shadow-xs cursor-pointer"
           >
             <MoreVertical className="h-4 w-4" />
           </button>
@@ -488,7 +488,7 @@ export function FullScreenPlayer({
                 boxShadow: `0 0 45px ${artworkTheme.borderAccent}`,
                 borderColor: artworkTheme.borderAccent,
               }}
-              className="relative z-10 aspect-square w-64 sm:w-72 overflow-hidden rounded-3xl p-1.5 bg-gradient-to-b from-[#8B5CF6]/20 via-[#8B5CF6]/5 to-transparent dark:from-primary/30 dark:via-primary/10 dark:to-transparent border border-[#E5DDF5] dark:border-border ring-4 ring-[#8B5CF6]/15 dark:ring-primary/15 touch-manipulation select-none mm-artwork-glow shadow-xl"
+              className="relative z-10 aspect-square w-64 sm:w-72 overflow-hidden rounded-3xl p-1.5 bg-gradient-to-b from-[#8B5CF6]/20 via-[#8B5CF6]/5 to-transparent border border-[#E5DDF5] ring-4 ring-[#8B5CF6]/15 touch-manipulation select-none mm-artwork-glow shadow-xl"
             >
               <div className="w-full h-full rounded-[20px] overflow-hidden">
                 <img
@@ -514,14 +514,14 @@ export function FullScreenPlayer({
             </div>
           ) : (
             /* Live Karaoke Lyrics View */
-            <div className="relative z-10 w-full max-w-sm h-64 sm:h-72 rounded-2xl bg-white/95 dark:bg-card/70 backdrop-blur-2xl border border-[#E5DDF5] dark:border-hair-strong shadow-2xl p-4 flex flex-col overflow-hidden animate-fade-in select-none">
+            <div className="relative z-10 w-full max-w-sm h-64 sm:h-72 rounded-2xl bg-white/95 backdrop-blur-2xl border border-[#E5DDF5] shadow-2xl p-4 flex flex-col overflow-hidden animate-fade-in select-none">
               {/* Header Bar */}
-              <div className="flex items-center justify-between pb-2 border-b border-[#E5DDF5] dark:border-hair shrink-0">
+              <div className="flex items-center justify-between pb-2 border-b border-[#E5DDF5] shrink-0">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-primary">
                   <Sparkles className="h-3.5 w-3.5 text-primary" />
                   <span>{lyricsState.isSynced ? "LIVE LYRICS" : "LYRICS"}</span>
                   {lyricsState.source && (
-                    <span className="text-[10px] font-mono uppercase text-[#746A85] dark:text-muted-foreground">
+                    <span className="text-[10px] font-mono uppercase text-[#746A85]">
                       · {lyricsState.source}
                     </span>
                   )}
@@ -532,7 +532,7 @@ export function FullScreenPlayer({
                       type="button"
                       onClick={handleCopyLyrics}
                       title="Copy lyrics"
-                      className="p-1 rounded-full text-[#746A85] dark:text-muted-foreground hover:text-[#211536] dark:hover:text-foreground hover:bg-[#F1EBFF] dark:hover:bg-chip transition-colors cursor-pointer"
+                      className="p-1 rounded-full text-[#746A85] hover:text-[#211536] hover:bg-[#F1EBFF] transition-colors cursor-pointer"
                     >
                       {copiedLyrics ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
                     </button>
@@ -548,7 +548,7 @@ export function FullScreenPlayer({
                         onShare(track, activeLine);
                       }}
                       title="Share story card with lyrics"
-                      className="p-1 rounded-full text-[#746A85] dark:text-muted-foreground hover:text-[#211536] dark:hover:text-foreground hover:bg-[#F1EBFF] dark:hover:bg-chip transition-colors cursor-pointer"
+                      className="p-1 rounded-full text-[#746A85] hover:text-[#211536] hover:bg-[#F1EBFF] transition-colors cursor-pointer"
                     >
                       <Share2 className="h-3.5 w-3.5" />
                     </button>
@@ -558,7 +558,7 @@ export function FullScreenPlayer({
                       type="button"
                       onClick={onOpenLyrics}
                       title="Open full lyrics panel"
-                      className="p-1 rounded-full text-[#746A85] dark:text-muted-foreground hover:text-[#211536] dark:hover:text-foreground hover:bg-[#F1EBFF] dark:hover:bg-chip transition-colors cursor-pointer"
+                      className="p-1 rounded-full text-[#746A85] hover:text-[#211536] hover:bg-[#F1EBFF] transition-colors cursor-pointer"
                     >
                       <ExternalLink className="h-3.5 w-3.5" />
                     </button>
@@ -566,7 +566,7 @@ export function FullScreenPlayer({
                   <button
                     type="button"
                     onClick={() => setShowLiveLyrics(false)}
-                    className="flex items-center gap-1 text-[11px] font-medium text-[#211536] dark:text-secondary-foreground hover:text-[#8B5CF6] dark:hover:text-foreground bg-[#F1EBFF] dark:bg-chip hover:bg-[#E5DDF5] dark:hover:bg-chip-strong border border-[#E5DDF5] dark:border-hair px-2 py-0.5 rounded-full transition-all cursor-pointer"
+                    className="flex items-center gap-1 text-[11px] font-medium text-[#211536] hover:text-[#8B5CF6] bg-[#F1EBFF] hover:bg-[#E5DDF5] border border-[#E5DDF5] px-2 py-0.5 rounded-full transition-all cursor-pointer"
                   >
                     <ImageIcon className="h-3 w-3" />
                     <span>Artwork</span>
@@ -585,18 +585,18 @@ export function FullScreenPlayer({
                 {lyricsState.loading ? (
                   <div className="flex flex-col items-center justify-center h-full text-center space-y-2 py-8">
                     <Loader2 className="h-6 w-6 text-primary animate-spin" />
-                    <p className="text-xs text-[#746A85] dark:text-muted-foreground">Finding live lyrics...</p>
+                    <p className="text-xs text-[#746A85]">Finding live lyrics...</p>
                   </div>
                 ) : lyricsState.isInstrumental ? (
                   <div className="flex flex-col items-center justify-center h-full text-center space-y-2 py-8">
                     <Music2 className="h-8 w-8 text-primary" />
-                    <p className="text-sm font-semibold text-[#211536] dark:text-foreground">Instrumental Song</p>
-                    <p className="text-xs text-[#746A85] dark:text-muted-foreground">This track is recorded without vocals.</p>
+                    <p className="text-sm font-semibold text-[#211536]">Instrumental Song</p>
+                    <p className="text-xs text-[#746A85]">This track is recorded without vocals.</p>
                   </div>
                 ) : lyricsState.syncedLyrics.length === 0 && !lyricsState.plainLyrics ? (
                   <div className="flex flex-col items-center justify-center h-full text-center space-y-2 py-8">
-                    <MessageSquare className="h-8 w-8 text-[#746A85]/30 dark:text-muted-foreground/30" />
-                    <p className="text-xs text-[#746A85] dark:text-muted-foreground">Lyrics not available for this track.</p>
+                    <MessageSquare className="h-8 w-8 text-[#746A85]/30" />
+                    <p className="text-xs text-[#746A85]">Lyrics not available for this track.</p>
                   </div>
                 ) : lyricsState.isSynced ? (
                   <div className="space-y-4 py-8 px-2">
@@ -616,14 +616,14 @@ export function FullScreenPlayer({
                           className={cn(
                             "w-full text-center transition-all duration-300 rounded-2xl cursor-pointer block select-none",
                             isActive
-                              ? "py-2.5 px-4 font-black text-lg sm:text-xl scale-[1.04] bg-white/70 dark:bg-white/10 backdrop-blur-md border border-[#8B5CF6]/30 shadow-lg shadow-purple-900/10 dark:shadow-[0_0_24px_rgba(139,92,246,0.3)] text-[#6D28D9] dark:text-white"
-                              : "py-1.5 px-3 text-sm sm:text-base font-medium opacity-35 blur-[0.25px] hover:opacity-80 hover:blur-none text-[#746A85] dark:text-muted-foreground transition-all duration-300",
+                              ? "py-2.5 px-4 font-black text-lg sm:text-xl scale-[1.04] bg-white/70 backdrop-blur-md border border-[#8B5CF6]/30 shadow-lg shadow-purple-900/10 text-[#6D28D9]"
+                              : "py-1.5 px-3 text-sm sm:text-base font-medium opacity-35 blur-[0.25px] hover:opacity-80 hover:blur-none text-[#746A85] transition-all duration-300",
                           )}
                         >
                           <span
                             className={cn(
                               isActive &&
-                                "bg-gradient-to-r from-purple-700 via-violet-600 to-pink-600 dark:from-white dark:via-purple-100 dark:to-pink-200 bg-clip-text text-transparent drop-shadow-sm dark:drop-shadow-[0_0_12px_rgba(168,85,247,0.7)]",
+                                "bg-gradient-to-r from-purple-700 via-violet-600 to-pink-600 bg-clip-text text-transparent drop-shadow-sm",
                             )}
                           >
                             {line.text}
@@ -637,7 +637,7 @@ export function FullScreenPlayer({
                     {plainParagraphs.map((para, pIdx) => (
                       <div key={pIdx} className="space-y-1">
                         {para.map((line, lIdx) => (
-                          <p key={lIdx} className="text-xs sm:text-sm text-[#211536]/85 dark:text-foreground/85 leading-relaxed">
+                          <p key={lIdx} className="text-xs sm:text-sm text-[#211536]/85 leading-relaxed">
                             {line}
                           </p>
                         ))}
@@ -652,7 +652,7 @@ export function FullScreenPlayer({
           {/* Track Info Row */}
           <div className="flex items-center justify-between w-full mt-6 px-1">
             <div className="min-w-0 flex-1 pr-4">
-              <h2 className="text-xl sm:text-2xl font-bold text-[#211536] dark:text-white truncate tracking-tight">
+              <h2 className="text-xl sm:text-2xl font-bold text-[#211536] truncate tracking-tight">
                 {track.title}
               </h2>
               {onPodcastChannelClick || onArtistClick ? (
@@ -666,7 +666,7 @@ export function FullScreenPlayer({
                       onArtistClick?.(track.artist, track);
                     }
                   }}
-                  className="text-left text-sm sm:text-base font-medium text-[#746A85] dark:text-[#D4CBEA] hover:text-[#8B5CF6] dark:hover:text-[#A855F7] hover:underline truncate mt-0.5 transition-colors cursor-pointer block max-w-full"
+                  className="text-left text-sm sm:text-base font-medium text-[#746A85] hover:text-[#8B5CF6] hover:underline truncate mt-0.5 transition-colors cursor-pointer block max-w-full"
                   title={
                     isPodcastTrack(track)
                       ? `View all episodes from ${track.artist}`
@@ -676,12 +676,12 @@ export function FullScreenPlayer({
                   {track.artist}
                 </button>
               ) : (
-                <p className="text-sm sm:text-base font-medium text-[#746A85] dark:text-[#D4CBEA] truncate mt-0.5">
+                <p className="text-sm sm:text-base font-medium text-[#746A85] truncate mt-0.5">
                   {track.artist}
                 </p>
               )}
               {(track.album || track.year) && (
-                <p className="text-xs text-[#746A85]/80 dark:text-[#A69ABD] truncate mt-0.5">
+                <p className="text-xs text-[#746A85]/80 truncate mt-0.5">
                   {[track.album, track.year].filter(Boolean).join(" • ")}
                 </p>
               )}
@@ -692,14 +692,14 @@ export function FullScreenPlayer({
                 liked={liked}
                 onToggle={onToggleLike}
                 size="lg"
-                className="bg-white dark:bg-card border border-[#E5DDF5] dark:border-hair text-[#746A85] dark:text-muted-foreground hover:bg-[#F1EBFF] dark:hover:bg-chip hover:text-[#211536] dark:hover:text-foreground"
+                className="bg-white border border-[#E5DDF5] text-[#746A85] hover:bg-[#F1EBFF] hover:text-[#211536]"
               />
               {onAddToPlaylist && (
                 <button
                   type="button"
                   onClick={() => onAddToPlaylist(track)}
                   aria-label="Add to playlist"
-                  className="flex h-10 w-10 items-center justify-center rounded-full bg-white dark:bg-card border border-[#E5DDF5] dark:border-hair text-[#746A85] dark:text-muted-foreground hover:text-[#211536] dark:hover:text-foreground hover:bg-[#F1EBFF] dark:hover:bg-chip active:scale-90 transition-all cursor-pointer"
+                  className="flex h-10 w-10 items-center justify-center rounded-full bg-white border border-[#E5DDF5] text-[#746A85] hover:text-[#211536] hover:bg-[#F1EBFF] active:scale-90 transition-all cursor-pointer"
                 >
                   <Plus className="h-5 w-5" />
                 </button>
@@ -710,7 +710,7 @@ export function FullScreenPlayer({
                   onClick={() => onShare(track)}
                   aria-label="Share story card"
                   title="Share story card"
-                  className="flex h-10 w-10 items-center justify-center rounded-full bg-white dark:bg-card border border-[#E5DDF5] dark:border-hair text-[#746A85] dark:text-muted-foreground hover:text-[#211536] dark:hover:text-foreground hover:bg-[#F1EBFF] dark:hover:bg-chip active:scale-90 transition-all cursor-pointer"
+                  className="flex h-10 w-10 items-center justify-center rounded-full bg-white border border-[#E5DDF5] text-[#746A85] hover:text-[#211536] hover:bg-[#F1EBFF] active:scale-90 transition-all cursor-pointer"
                 >
                   <Share2 className="h-4.5 w-4.5" />
                 </button>
@@ -733,7 +733,7 @@ export function FullScreenPlayer({
               onSeek={onSeek}
               className="w-full"
             />
-            <div className="flex justify-between text-[11px] font-medium tabular-nums text-[#746A85] dark:text-muted-foreground">
+            <div className="flex justify-between text-[11px] font-medium tabular-nums text-[#746A85]">
               <span>{formatTime(position)}</span>
               <span>{formatTime(duration)}</span>
             </div>
@@ -746,8 +746,8 @@ export function FullScreenPlayer({
               type="button"
               onClick={onToggleShuffle}
               className={cn(
-                "p-2 text-[#746A85] dark:text-muted-foreground hover:text-[#211536] dark:hover:text-foreground transition-colors active:scale-95 cursor-pointer",
-                shuffle && "text-primary dark:text-primary"
+                "p-2 text-[#746A85] hover:text-[#211536] transition-colors active:scale-95 cursor-pointer",
+                shuffle && "text-primary"
               )}
               aria-label={shuffle ? "Disable shuffle" : "Enable shuffle"}
               title={shuffle ? "Shuffle: On" : "Shuffle: Off"}
@@ -760,7 +760,7 @@ export function FullScreenPlayer({
               <button
                 type="button"
                 onClick={() => onSkipBackward(5)}
-                className="relative flex items-center justify-center p-1.5 text-[#746A85] dark:text-muted-foreground hover:text-[#211536] dark:hover:text-foreground active:scale-95 transition-all cursor-pointer"
+                className="relative flex items-center justify-center p-1.5 text-[#746A85] hover:text-[#211536] active:scale-95 transition-all cursor-pointer"
                 title="Rewind 5 seconds"
               >
                 <RotateCcw className="h-5 w-5" />
@@ -773,7 +773,7 @@ export function FullScreenPlayer({
               type="button"
               onClick={onPrevious}
               disabled={!canPrevious}
-              className="p-2 text-[#211536] dark:text-foreground hover:text-[#211536]/80 dark:hover:text-foreground/80 disabled:opacity-30 active:scale-95 transition-all cursor-pointer"
+              className="p-2 text-[#211536] hover:text-[#211536]/80 disabled:opacity-30 active:scale-95 transition-all cursor-pointer"
               aria-label="Previous track"
             >
               <SkipBack className="h-6 w-6 fill-current" />
@@ -801,7 +801,7 @@ export function FullScreenPlayer({
               type="button"
               onClick={onNext}
               disabled={!canNext}
-              className="p-2 text-[#211536] dark:text-foreground hover:text-[#211536]/80 dark:hover:text-foreground/80 disabled:opacity-30 active:scale-95 transition-all cursor-pointer"
+              className="p-2 text-[#211536] hover:text-[#211536]/80 disabled:opacity-30 active:scale-95 transition-all cursor-pointer"
               aria-label="Next track"
             >
               <SkipForward className="h-6 w-6 fill-current" />
@@ -812,7 +812,7 @@ export function FullScreenPlayer({
               <button
                 type="button"
                 onClick={() => onSkipForward(5)}
-                className="relative flex items-center justify-center p-1.5 text-[#746A85] dark:text-muted-foreground hover:text-[#211536] dark:hover:text-foreground active:scale-95 transition-all cursor-pointer"
+                className="relative flex items-center justify-center p-1.5 text-[#746A85] hover:text-[#211536] active:scale-95 transition-all cursor-pointer"
                 title="Forward 5 seconds"
               >
                 <RotateCw className="h-5 w-5" />
@@ -825,8 +825,8 @@ export function FullScreenPlayer({
               type="button"
               onClick={onToggleRepeat}
               className={cn(
-                "relative p-2 text-[#746A85] dark:text-muted-foreground hover:text-[#211536] dark:hover:text-foreground transition-colors active:scale-95 cursor-pointer",
-                repeatMode !== "off" && "text-primary dark:text-primary"
+                "relative p-2 text-[#746A85] hover:text-[#211536] transition-colors active:scale-95 cursor-pointer",
+                repeatMode !== "off" && "text-primary"
               )}
               aria-label={`Repeat mode: ${repeatMode}`}
               title={
@@ -856,7 +856,7 @@ export function FullScreenPlayer({
                   "inline-flex items-center gap-2 rounded-full px-5 py-2 text-xs font-semibold transition-all active:scale-95 cursor-pointer shadow-xs border",
                   bookmarked
                     ? "bg-emerald-600 text-white border-emerald-500 shadow-emerald-500/30"
-                    : "bg-[#F1EBFF] dark:bg-primary/15 text-[#8B5CF6] dark:text-primary border-[#E5DDF5] dark:border-primary/30 hover:bg-[#E5DDF5] dark:hover:bg-primary/25"
+                    : "bg-[#F1EBFF] text-[#8B5CF6] border-[#E5DDF5] hover:bg-[#E5DDF5]"
                 )}
               >
                 {bookmarked ? (
@@ -875,7 +875,7 @@ export function FullScreenPlayer({
                   "inline-flex items-center gap-2 rounded-full px-5 py-2 text-xs font-semibold transition-all active:scale-95 cursor-pointer shadow-xs border",
                   showLiveLyrics
                     ? "bg-[#8B5CF6] text-white border-[#8B5CF6] shadow-purple-500/30"
-                    : "bg-[#F1EBFF] dark:bg-primary/15 text-[#8B5CF6] dark:text-primary border-[#E5DDF5] dark:border-primary/30 hover:bg-[#E5DDF5] dark:hover:bg-primary/25"
+                    : "bg-[#F1EBFF] text-[#8B5CF6] border-[#E5DDF5] hover:bg-[#E5DDF5]"
                 )}
               >
                 <Music2 className="h-3.5 w-3.5" />
@@ -885,16 +885,16 @@ export function FullScreenPlayer({
           </div>
 
           {/* Bottom Toolbar Row: Evenly distributed Speed, EQ, Timer, Help, Queue */}
-          <div className="flex items-center justify-between pt-3 border-t border-[#E5DDF5] dark:border-hair text-[#746A85] dark:text-muted-foreground">
+          <div className="flex items-center justify-between pt-3 border-t border-[#E5DDF5] text-[#746A85]">
             {/* Speed Badge */}
             <button
               type="button"
               onClick={cycleSpeed}
               title="Playback speed: 0.75x, 1x, 1.25x, 1.5x, 1.75x, 2x"
               aria-label={`Playback speed ${playbackSpeed}x`}
-              className="flex items-center gap-1.5 rounded-full bg-[#F1EBFF] dark:bg-chip border border-[#E5DDF5] dark:border-hair px-2.5 py-1 text-xs font-medium text-[#211536] dark:text-secondary-foreground hover:bg-[#E5DDF5] dark:hover:bg-chip-strong hover:text-[#8B5CF6] dark:hover:text-foreground transition-all cursor-pointer"
+              className="flex items-center gap-1.5 rounded-full bg-[#F1EBFF] border border-[#E5DDF5] px-2.5 py-1 text-xs font-medium text-[#211536] hover:bg-[#E5DDF5] hover:text-[#8B5CF6] transition-all cursor-pointer"
             >
-              <Gauge className="h-3.5 w-3.5 text-[#746A85] dark:text-muted-foreground" />
+              <Gauge className="h-3.5 w-3.5 text-[#746A85]" />
               <span>{playbackSpeed}x</span>
             </button>
 
@@ -905,9 +905,9 @@ export function FullScreenPlayer({
                 onClick={onOpenEqualizer}
                 aria-label="Equalizer & FX"
                 title="Equalizer & FX"
-                className="flex items-center gap-1.5 rounded-full bg-[#F1EBFF] dark:bg-chip border border-[#E5DDF5] dark:border-hair px-2.5 py-1 text-xs font-medium text-[#211536] dark:text-secondary-foreground hover:bg-[#E5DDF5] dark:hover:bg-chip-strong hover:text-[#8B5CF6] dark:hover:text-foreground transition-all cursor-pointer"
+                className="flex items-center gap-1.5 rounded-full bg-[#F1EBFF] border border-[#E5DDF5] px-2.5 py-1 text-xs font-medium text-[#211536] hover:bg-[#E5DDF5] hover:text-[#8B5CF6] transition-all cursor-pointer"
               >
-                <Sliders className="h-3.5 w-3.5 text-[#746A85] dark:text-muted-foreground" />
+                <Sliders className="h-3.5 w-3.5 text-[#746A85]" />
                 <span className="hidden sm:inline">EQ</span>
               </button>
             )}
@@ -923,10 +923,10 @@ export function FullScreenPlayer({
                   "flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-all cursor-pointer",
                   isSleepTimerActive
                     ? "border-primary/40 bg-primary/15 text-primary shadow-sm font-mono"
-                    : "border-[#E5DDF5] dark:border-hair bg-[#F1EBFF] dark:bg-chip text-[#211536] dark:text-secondary-foreground hover:bg-[#E5DDF5] dark:hover:bg-chip-strong hover:text-[#8B5CF6] dark:hover:text-foreground"
+                    : "border-[#E5DDF5] bg-[#F1EBFF] text-[#211536] hover:bg-[#E5DDF5] hover:text-[#8B5CF6]"
                 )}
               >
-                <Moon className={cn("h-3.5 w-3.5", isSleepTimerActive ? "text-primary" : "text-[#746A85] dark:text-muted-foreground")} />
+                <Moon className={cn("h-3.5 w-3.5", isSleepTimerActive ? "text-primary" : "text-[#746A85]")} />
                 <span>{isSleepTimerActive ? sleepTimerCountdown : "Timer"}</span>
               </button>
             )}
@@ -938,7 +938,7 @@ export function FullScreenPlayer({
                 onClick={onOpenShortcuts}
                 aria-label="Keyboard Shortcuts & Help"
                 title="Keyboard Shortcuts & Help (?)"
-                className="p-2 text-[#746A85] dark:text-muted-foreground hover:text-[#211536] dark:hover:text-foreground hover:bg-[#F1EBFF] dark:hover:bg-chip rounded-full transition-colors cursor-pointer"
+                className="p-2 text-[#746A85] hover:text-[#211536] hover:bg-[#F1EBFF] rounded-full transition-colors cursor-pointer"
               >
                 <HelpCircle className="h-5 w-5" />
               </button>
@@ -958,7 +958,7 @@ export function FullScreenPlayer({
                   "flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full transition-all active:scale-95 cursor-pointer",
                   isQueueOpen
                     ? "text-primary bg-primary/15"
-                    : "text-[#746A85] dark:text-muted-foreground hover:text-[#211536] dark:hover:text-foreground hover:bg-[#F1EBFF] dark:hover:bg-chip"
+                    : "text-[#746A85] hover:text-[#211536] hover:bg-[#F1EBFF]"
                 )}
               >
                 <ListMusic className="h-5 w-5" />

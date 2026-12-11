@@ -6,7 +6,6 @@ import {
   applyTheme,
   subscribeTheme,
   THEME_KEY,
-  THEME_COLOR_DARK,
   THEME_COLOR_LIGHT,
 } from "./theme";
 import { safeStorage } from "./safe-storage";
@@ -27,7 +26,7 @@ class MockClassList {
   }
 }
 
-describe("theme management", () => {
+describe("theme management (light-only)", () => {
   let originalWindow: any;
   let originalDocument: any;
   let mockClassList: MockClassList;
@@ -42,7 +41,8 @@ describe("theme management", () => {
     originalDocument = (globalThis as any).document;
 
     mockClassList = new MockClassList();
-    mockMeta = { content: THEME_COLOR_DARK };
+    mockClassList.add("dark");
+    mockMeta = { content: "#10091f" };
 
     mockDoc = {
       documentElement: {
@@ -56,12 +56,6 @@ describe("theme management", () => {
     };
 
     mockWin = {
-      matchMedia: vi.fn((query: string) => ({
-        matches: true,
-        media: query,
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-      })),
       AndroidTheme: {
         setStatusBarTheme: vi.fn(),
       },
@@ -77,12 +71,24 @@ describe("theme management", () => {
     vi.restoreAllMocks();
   });
 
-  it("defaults to dark theme when no preference stored", () => {
-    expect(getStoredTheme()).toBe("dark");
-    expect(resolveTheme()).toBe("dark");
+  it("always resolves to light theme by default", () => {
+    expect(getStoredTheme()).toBe("light");
+    expect(resolveTheme()).toBe("light");
   });
 
-  it("persists light theme in safeStorage and notifies subscribers", () => {
+  it("migrates legacy stored 'dark' or 'auto' preferences to 'light'", () => {
+    safeStorage.setItem(THEME_KEY, "dark");
+    expect(getStoredTheme()).toBe("light");
+    expect(safeStorage.getItem(THEME_KEY)).toBe("light");
+
+    safeStorage.setItem(THEME_KEY, "auto");
+    expect(getStoredTheme()).toBe("light");
+    expect(resolveTheme("auto")).toBe("light");
+    expect(resolveTheme("dark")).toBe("light");
+    expect(safeStorage.getItem(THEME_KEY)).toBe("light");
+  });
+
+  it("persists light theme and notifies subscribers", () => {
     const listener = vi.fn();
     const unsubscribe = subscribeTheme(listener);
 
@@ -95,43 +101,8 @@ describe("theme management", () => {
     unsubscribe();
   });
 
-  it("persists auto theme mode and resolves using system preference", () => {
-    setStoredTheme("auto");
-    expect(getStoredTheme()).toBe("auto");
-
-    // Mock matchMedia returning false (prefers light)
-    mockWin.matchMedia = vi.fn().mockImplementation((query: string) => ({
-      matches: false,
-      media: query,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    }));
-
-    expect(resolveTheme("auto")).toBe("light");
-
-    // Mock matchMedia returning true (prefers dark)
-    mockWin.matchMedia = vi.fn().mockImplementation((query: string) => ({
-      matches: true,
-      media: query,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    }));
-
-    expect(resolveTheme("auto")).toBe("dark");
-  });
-
-  it("applies dark theme to DOM and status bar", () => {
+  it("always applies light theme to DOM, removes stale 'dark' class, and sets light status bar", () => {
     applyTheme("dark");
-
-    expect(mockClassList.contains("dark")).toBe(true);
-    expect(mockClassList.contains("light")).toBe(false);
-    expect(mockDoc.documentElement.style.colorScheme).toBe("dark");
-    expect(mockMeta.content).toBe(THEME_COLOR_DARK);
-    expect(mockWin.AndroidTheme.setStatusBarTheme).toHaveBeenCalledWith(false);
-  });
-
-  it("applies light theme to DOM and status bar", () => {
-    applyTheme("light");
 
     expect(mockClassList.contains("light")).toBe(true);
     expect(mockClassList.contains("dark")).toBe(false);
@@ -149,10 +120,11 @@ describe("theme management", () => {
     });
 
     expect(() => getStoredTheme()).not.toThrow();
-    expect(getStoredTheme()).toBe("dark");
+    expect(getStoredTheme()).toBe("light");
 
     expect(() => setStoredTheme("light")).not.toThrow();
     expect(mockClassList.contains("light")).toBe(true);
+    expect(mockClassList.contains("dark")).toBe(false);
   });
 
   it("handles AndroidTheme missing or throwing without crashing", () => {
@@ -166,7 +138,8 @@ describe("theme management", () => {
     expect(mockClassList.contains("light")).toBe(true);
 
     delete mockWin.AndroidTheme;
-    expect(() => applyTheme("dark")).not.toThrow();
-    expect(mockClassList.contains("dark")).toBe(true);
+    expect(() => applyTheme("light")).not.toThrow();
+    expect(mockClassList.contains("light")).toBe(true);
+    expect(mockClassList.contains("dark")).toBe(false);
   });
 });

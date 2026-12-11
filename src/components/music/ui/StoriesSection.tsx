@@ -138,7 +138,7 @@ export function StoriesSection({ currentTrackId, isPlaying = false, onPlayChapte
     <div className="space-y-6 sm:space-y-8 animate-in fade-in duration-300">
       {/* Hero Featured Story Banner */}
       {featuredStory && !searchQuery && selectedCategory === "all" && (
-        <div className="relative rounded-3xl overflow-hidden shadow-2xl border border-[#E5DDF5] dark:border-white/10 bg-gradient-to-br from-[#2D1B69] via-[#1E1145] to-[#120A2E] text-white p-6 sm:p-10">
+        <div className="relative rounded-3xl overflow-hidden shadow-2xl border border-[#E5DDF5] bg-gradient-to-br from-[#2D1B69] via-[#1E1145] to-[#120A2E] text-white p-6 sm:p-10">
           {/* Ambient Image Background */}
           <div
             className="absolute inset-0 opacity-20 pointer-events-none blur-3xl scale-125"
@@ -222,7 +222,7 @@ export function StoriesSection({ currentTrackId, isPlaying = false, onPlayChapte
       <div className="space-y-3">
         {(!featuredStory || searchQuery || selectedCategory !== "all") && (
           <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-purple-500/15 text-purple-600 dark:text-purple-300 border border-purple-500/25">
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-purple-500/15 text-purple-600 border border-purple-500/25">
               <BookOpen className="h-3 w-3" />
               Melody Stories
             </span>
@@ -231,19 +231,19 @@ export function StoriesSection({ currentTrackId, isPlaying = false, onPlayChapte
         <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
         {/* Search Input */}
         <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#746A85] dark:text-muted-foreground pointer-events-none" />
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#746A85] pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search thrillers, crime, epics, audiobooks, or authors..."
-            className="w-full pl-10 pr-4 py-2.5 rounded-full bg-white dark:bg-card border border-[#E5DDF5] dark:border-hair text-xs sm:text-sm text-[#211536] dark:text-foreground placeholder-[#746A85] dark:placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-[#8B5CF6] transition-all"
+            className="w-full pl-10 pr-4 py-2.5 rounded-full bg-white border border-[#E5DDF5] text-xs sm:text-sm text-[#211536] placeholder-[#746A85] focus:outline-none focus:ring-2 focus:ring-[#8B5CF6] transition-all"
           />
         </div>
 
         {/* Language Filter Pills with Badge Counts */}
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 scrollbar-none">
-          <Globe2 className="h-4 w-4 text-[#746A85] dark:text-muted-foreground shrink-0 mr-1" />
+          <Globe2 className="h-4 w-4 text-[#746A85] shrink-0 mr-1" />
           {LANGUAGES.map((lang) => {
             const count = languageCounts[lang];
             const isSelected = selectedLanguage === lang;
@@ -256,7 +256,7 @@ export function StoriesSection({ currentTrackId, isPlaying = false, onPlayChapte
                 className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5 ${
                   isSelected
                     ? "bg-[#8B5CF6] text-white shadow-sm"
-                    : "bg-white dark:bg-card border border-[#E5DDF5] dark:border-hair text-[#746A85] dark:text-muted-foreground hover:bg-[#F1EBFF] dark:hover:bg-chip hover:text-[#211536] dark:hover:text-foreground"
+                    : "bg-white border border-[#E5DDF5] text-[#746A85] hover:bg-[#F1EBFF] hover:text-[#211536]"
                 }`}
               >
                 <span>{lang}</span>
@@ -278,11 +278,11 @@ export function StoriesSection({ currentTrackId, isPlaying = false, onPlayChapte
       {inProgressItems.length > 0 && !searchQuery && (
         <div className="space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-base sm:text-lg font-bold text-[#211536] dark:text-foreground flex items-center gap-2">
+            <h2 className="text-base sm:text-lg font-bold text-[#211536] flex items-center gap-2">
               <Clock className="h-4 w-4 text-[#8B5CF6]" />
               <span>Continue Listening</span>
             </h2>
-            <span className="text-xs text-[#746A85] dark:text-muted-foreground">
+            <span className="text-xs text-[#746A85]">
               Pick up where you left off
             </span>
           </div>
@@ -292,9 +292,9 @@ export function StoriesSection({ currentTrackId, isPlaying = false, onPlayChapte
                 <div
                   key={chapter.id}
                   onClick={() => onPlayChapter(chapter, series)}
-                  className="group flex items-center gap-3 p-3 rounded-2xl bg-white dark:bg-card border border-[#E5DDF5] dark:border-hair hover:border-[#8B5CF6]/50 shadow-sm hover:shadow-md transition-all cursor-pointer relative overflow-hidden"
+                  className="group flex items-center gap-3 p-3 rounded-2xl bg-white border border-[#E5DDF5] hover:border-[#8B5CF6]/50 shadow-sm hover:shadow-md transition-all cursor-pointer relative overflow-hidden"
                 >
-                  <div className="relative w-14 h-14 shrink-0 rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-900">
+                  <div className="relative w-14 h-14 shrink-0 rounded-xl overflow-hidden bg-slate-100">
                     <img
                       src={series.coverUrl}
                       alt={series.title}
@@ -310,15 +310,15 @@ export function StoriesSection({ currentTrackId, isPlaying = false, onPlayChapte
                     <span className="text-[10px] font-bold text-[#8B5CF6] uppercase tracking-wide">
                       {series.language} • Ep {chapter.chapterNumber}
                     </span>
-                    <h4 className="text-xs font-bold text-[#211536] dark:text-foreground truncate group-hover:text-[#8B5CF6] transition-colors">
+                    <h4 className="text-xs font-bold text-[#211536] truncate group-hover:text-[#8B5CF6] transition-colors">
                       {chapter.title}
                     </h4>
-                    <div className="flex items-center justify-between text-[10px] text-[#746A85] dark:text-muted-foreground">
+                    <div className="flex items-center justify-between text-[10px] text-[#746A85]">
                       <span>{formatSecondsToTimestamp(progress.positionSeconds)}</span>
                       <span>{percent}%</span>
                     </div>
                     {/* Progress Bar */}
-                    <div className="w-full h-1 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
+                    <div className="w-full h-1 bg-slate-200 rounded-full overflow-hidden">
                       <div
                         className="h-full bg-gradient-to-r from-[#8B5CF6] to-[#7C3AED] rounded-full"
                         style={{ width: `${percent}%` }}
@@ -383,7 +383,7 @@ export function StoriesSection({ currentTrackId, isPlaying = false, onPlayChapte
               className={`flex items-center gap-2 px-4 py-2 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap transition-all cursor-pointer ${
                 isSelected
                   ? "bg-gradient-to-r from-[#8B5CF6] to-[#7C3AED] text-white shadow-md shadow-[#8B5CF6]/30"
-                  : "bg-white dark:bg-card border border-[#E5DDF5] dark:border-hair text-[#746A85] dark:text-muted-foreground hover:bg-[#F1EBFF] dark:hover:bg-chip hover:text-[#211536] dark:hover:text-foreground"
+                  : "bg-white border border-[#E5DDF5] text-[#746A85] hover:bg-[#F1EBFF] hover:text-[#211536]"
               }`}
             >
               <Icon className="h-4 w-4" />
@@ -396,7 +396,7 @@ export function StoriesSection({ currentTrackId, isPlaying = false, onPlayChapte
       {/* Stories Grid */}
       <div className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold text-[#211536] dark:text-foreground flex items-center gap-2">
+          <h2 className="text-lg font-bold text-[#211536] flex items-center gap-2">
             <span>
               {selectedCategory === "all"
                 ? selectedLanguage === "All"
@@ -405,18 +405,18 @@ export function StoriesSection({ currentTrackId, isPlaying = false, onPlayChapte
                 : CATEGORIES.find((c) => c.id === selectedCategory)?.label || "Stories"}
             </span>
           </h2>
-          <span className="text-xs text-[#746A85] dark:text-muted-foreground">
+          <span className="text-xs text-[#746A85]">
             {filteredStories.length} series available
           </span>
         </div>
 
         {filteredStories.length === 0 ? (
-          <div className="text-center py-12 space-y-3 rounded-2xl bg-white/40 dark:bg-card/40 border border-[#E5DDF5] dark:border-hair">
-            <BookOpen className="h-10 w-10 text-[#746A85] dark:text-muted-foreground mx-auto" />
-            <h3 className="text-base font-semibold text-[#211536] dark:text-foreground">
+          <div className="text-center py-12 space-y-3 rounded-2xl bg-white/40 border border-[#E5DDF5]">
+            <BookOpen className="h-10 w-10 text-[#746A85] mx-auto" />
+            <h3 className="text-base font-semibold text-[#211536]">
               No stories match your filters
             </h3>
-            <p className="text-xs text-[#746A85] dark:text-muted-foreground max-w-md mx-auto">
+            <p className="text-xs text-[#746A85] max-w-md mx-auto">
               Try switching your language or category filter to discover other audio dramas.
             </p>
           </div>
@@ -426,10 +426,10 @@ export function StoriesSection({ currentTrackId, isPlaying = false, onPlayChapte
               <div
                 key={series.id}
                 onClick={() => setActiveSeries(series)}
-                className="group flex flex-col rounded-2xl bg-white dark:bg-card border border-[#E5DDF5] dark:border-hair overflow-hidden shadow-sm hover:shadow-xl hover:border-[#8B5CF6]/50 transition-all cursor-pointer"
+                className="group flex flex-col rounded-2xl bg-white border border-[#E5DDF5] overflow-hidden shadow-sm hover:shadow-xl hover:border-[#8B5CF6]/50 transition-all cursor-pointer"
               >
                 {/* Poster Cover */}
-                <div className="relative aspect-[3/4] w-full overflow-hidden bg-slate-100 dark:bg-slate-900">
+                <div className="relative aspect-[3/4] w-full overflow-hidden bg-slate-100">
                   <img
                     src={series.coverUrl}
                     alt={series.title}
@@ -462,16 +462,16 @@ export function StoriesSection({ currentTrackId, isPlaying = false, onPlayChapte
                     <span className="text-[10px] font-semibold uppercase tracking-wider text-[#8B5CF6]">
                       {series.category.toUpperCase()}
                     </span>
-                    <h3 className="text-sm font-bold text-[#211536] dark:text-foreground line-clamp-2 leading-snug group-hover:text-[#8B5CF6] transition-colors">
+                    <h3 className="text-sm font-bold text-[#211536] line-clamp-2 leading-snug group-hover:text-[#8B5CF6] transition-colors">
                       {series.title}
                     </h3>
                   </div>
 
                   <div className="space-y-1">
-                    <p className="text-xs text-[#746A85] dark:text-muted-foreground line-clamp-1">
+                    <p className="text-xs text-[#746A85] line-clamp-1">
                       {series.narrator}
                     </p>
-                    <div className="flex items-center justify-between text-[11px] text-[#746A85] dark:text-muted-foreground pt-1 border-t border-[#E5DDF5] dark:border-hair">
+                    <div className="flex items-center justify-between text-[11px] text-[#746A85] pt-1 border-t border-[#E5DDF5]">
                       <span>{series.totalChapters} episodes</span>
                       <span className="text-[#8B5CF6] font-medium">Listen →</span>
                     </div>

@@ -43,39 +43,38 @@ describe("/auth Accessibility, Contrast, and Performance verification", () => {
   const authSource = fs.readFileSync(path.resolve(__dirname, "auth.tsx"), "utf8");
   const rootSource = fs.readFileSync(path.resolve(__dirname, "__root.tsx"), "utf8");
 
-  describe("WCAG 2.2 AA Contrast Calculations", () => {
-    const cardBg = "#21133F";
-    const appBg = "#10091F";
+  describe("WCAG 2.2 AA Contrast Calculations (Light Theme)", () => {
+    const cardBg = "#FFFFFF";
+    const appBg = "#F8F5FF";
+    const primaryInk = "#211536";
+    const secondaryInk = "#746A85";
     const white = "#FFFFFF";
 
-    it("ensures placeholder text at 65% opacity satisfies WCAG AA (at least 4.5:1)", () => {
-      const placeholderColor = blendOverBackground(white, 0.65, cardBg);
-      const ratio = getContrastRatio(placeholderColor, cardBg);
+    it("ensures primary heading/label text on white card satisfies WCAG AAA/AA (at least 4.5:1)", () => {
+      const ratio = getContrastRatio(primaryInk, cardBg);
       expect(ratio).toBeGreaterThanOrEqual(4.5);
     });
 
-    it("ensures field icons and secondary labels at 70% opacity satisfy WCAG AA (at least 4.5:1)", () => {
-      const iconColor = blendOverBackground(white, 0.70, cardBg);
-      const ratio = getContrastRatio(iconColor, cardBg);
+    it("ensures secondary labels on white card satisfy WCAG AA (at least 4.5:1)", () => {
+      const ratio = getContrastRatio(secondaryInk, cardBg);
       expect(ratio).toBeGreaterThanOrEqual(4.5);
     });
 
-    it("ensures secondary text and guest button at 75% opacity satisfy WCAG AA (at least 4.5:1)", () => {
-      const textColor = blendOverBackground(white, 0.75, cardBg);
-      const ratio = getContrastRatio(textColor, cardBg);
+    it("ensures secondary text on app canvas satisfies WCAG AA (at least 4.5:1)", () => {
+      const ratio = getContrastRatio(secondaryInk, appBg);
       expect(ratio).toBeGreaterThanOrEqual(4.5);
     });
 
-    it("ensures app background text at 75% opacity satisfies WCAG AA (at least 4.5:1)", () => {
-      const textColor = blendOverBackground(white, 0.75, appBg);
-      const ratio = getContrastRatio(textColor, appBg);
-      expect(ratio).toBeGreaterThanOrEqual(4.5);
-    });
-
-    it("ensures primary violet button contrast with white text satisfies WCAG AA (at least 3.0:1)", () => {
+    it("ensures primary violet button contrast with white text satisfies WCAG AA large-UI / button threshold (at least 3.0:1)", () => {
       const primaryViolet = "#8B5CF6";
       const ratio = getContrastRatio(white, primaryViolet);
       expect(ratio).toBeGreaterThanOrEqual(3.0);
+    });
+
+    it("ensures /auth route and __root shell strictly enforce light theme with no dark: classes", () => {
+      expect(authSource).not.toMatch(/\bdark:/);
+      expect(rootSource).toContain('colorScheme: "light"');
+      expect(rootSource).not.toContain('className="dark"');
     });
   });
 

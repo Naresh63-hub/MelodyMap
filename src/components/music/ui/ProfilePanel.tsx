@@ -138,11 +138,11 @@ export const ProfilePanel = memo(function ProfilePanel({
       <div className="flex flex-col items-center text-center space-y-2.5 pt-1">
         <div className="relative group shrink-0">
           <div className="h-24 w-24 sm:h-28 sm:w-28 rounded-full bg-gradient-to-tr from-[#8B5CF6] via-[#A855F7] to-[#FF8A35] p-1 shadow-lg shadow-purple-900/15">
-            <div className="h-full w-full rounded-full overflow-hidden bg-white dark:bg-card flex items-center justify-center">
+            <div className="h-full w-full rounded-full overflow-hidden bg-white flex items-center justify-center">
               {userAvatar ? (
                 <img src={userAvatar} alt={userName} className="h-full w-full object-cover" />
               ) : (
-                <span className="text-3xl font-extrabold text-[#8B5CF6] dark:text-primary">
+                <span className="text-3xl font-extrabold text-[#8B5CF6]">
                   {userName?.[0]?.toUpperCase() || "N"}
                 </span>
               )}
@@ -159,11 +159,11 @@ export const ProfilePanel = memo(function ProfilePanel({
         </div>
 
         <div>
-          <h2 className="text-xl sm:text-2xl font-black text-[#211536] dark:text-foreground tracking-tight">
+          <h2 className="text-xl sm:text-2xl font-black text-[#211536] tracking-tight">
             {userName}
           </h2>
-          <div className="flex items-center justify-center gap-1.5 mt-1 text-xs text-[#746A85] dark:text-muted-foreground">
-            <span className="font-semibold text-[#8B5CF6] dark:text-[#A855F7]">Free Plan</span>
+          <div className="flex items-center justify-center gap-1.5 mt-1 text-xs text-[#746A85]">
+            <span className="font-semibold text-[#8B5CF6]">Free Plan</span>
             <span>·</span>
             <span>{isCloudAuth ? "Cloud Synced" : "Local Device"}</span>
           </div>
@@ -176,7 +176,7 @@ export const ProfilePanel = memo(function ProfilePanel({
                 triggerHaptic("selection");
                 onOpenSettings();
               }}
-              className="inline-flex items-center justify-center gap-1.5 px-5 py-1.5 min-h-[38px] rounded-full text-xs font-semibold text-[#8B5CF6] dark:text-primary bg-white dark:bg-card hover:bg-[#F8F5FF] dark:hover:bg-surface-hover border border-[#E9DDFB] dark:border-primary/25 hover:border-[#8B5CF6]/50 shadow-xs hover:shadow-sm transition-all active:scale-95 cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 px-5 py-1.5 min-h-[38px] rounded-full text-xs font-semibold text-[#8B5CF6] bg-white hover:bg-[#F8F5FF] border border-[#E9DDFB] hover:border-[#8B5CF6]/50 shadow-xs hover:shadow-sm transition-all active:scale-95 cursor-pointer"
             >
               <span>Edit Profile</span>
             </button>
@@ -220,13 +220,13 @@ export const ProfilePanel = memo(function ProfilePanel({
       </div>
 
       {/* Menu Navigation Items */}
-      <div className="rounded-2xl border border-[#E9DDFB] dark:border-border bg-white dark:bg-card divide-y divide-[#E9DDFB] dark:divide-border overflow-hidden shadow-xs">
+      <div className="rounded-2xl border border-[#E9DDFB] bg-white divide-y divide-[#E9DDFB] overflow-hidden shadow-xs">
         {menuItems.map(({ id, label, icon: Icon, badge, onClick }) => (
           <button
             key={id}
             type="button"
             onClick={onClick}
-            className="flex w-full items-center justify-between p-3.5 sm:p-4 text-left text-sm font-medium text-[#211536] dark:text-foreground hover:bg-[#F8F5FF] dark:hover:bg-surface-hover transition-colors active:scale-[0.99] cursor-pointer"
+            className="flex w-full items-center justify-between p-3.5 sm:p-4 text-left text-sm font-medium text-[#211536] hover:bg-[#F8F5FF] transition-colors active:scale-[0.99] cursor-pointer"
           >
             <div className="flex items-center gap-3">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#8B5CF6]/10 text-[#8B5CF6]">
@@ -236,11 +236,11 @@ export const ProfilePanel = memo(function ProfilePanel({
             </div>
             <div className="flex items-center gap-2">
               {badge && (
-                <span className="px-2 py-0.5 text-xs font-bold rounded-full bg-[#8B5CF6]/15 text-[#8B5CF6] dark:text-[#C084FC]">
+                <span className="px-2 py-0.5 text-xs font-bold rounded-full bg-[#8B5CF6]/15 text-[#8B5CF6]">
                   {badge}
                 </span>
               )}
-              <ChevronRight className="h-4 w-4 text-[#746A85] dark:text-muted-foreground" />
+              <ChevronRight className="h-4 w-4 text-[#746A85]" />
             </div>
           </button>
         ))}
@@ -292,7 +292,7 @@ export const ProfilePanel = memo(function ProfilePanel({
       </div>
 
       {/* Version badge */}
-      <div className="flex flex-col items-center justify-center gap-1 pt-2 text-xs text-[#746A85] dark:text-muted-foreground relative z-10">
+      <div className="flex flex-col items-center justify-center gap-1 pt-2 text-xs text-[#746A85] relative z-10">
         <div className="flex items-center gap-2">
           <img src="/brand/app-icon.png" alt="MelodyMap" className="h-4.5 w-4.5 object-contain" />
           <span className="font-medium">Version {appVersion}</span>
@@ -301,7 +301,7 @@ export const ProfilePanel = memo(function ProfilePanel({
           <button
             type="button"
             onClick={onCheckForUpdates}
-            className="text-[11px] text-[#8B5CF6] dark:text-violet-400 hover:underline font-semibold cursor-pointer"
+            className="text-[11px] text-[#8B5CF6] hover:underline font-semibold cursor-pointer"
           >
             Check for updates
           </button>

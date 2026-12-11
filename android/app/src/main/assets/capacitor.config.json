@@ -8,14 +8,14 @@
 	},
 	"android": {
 		"allowMixedContent": false,
-		"backgroundColor": "#10091f",
+		"backgroundColor": "#FAF9FF",
 		"zoomEnabled": false
 	},
 	"plugins": {
 		"SystemBars": {
 			"insetsHandling": "css",
 			"initialViewportFitValueHint": "cover",
-			"style": "DARK"
+			"style": "LIGHT"
 		}
 	}
 }

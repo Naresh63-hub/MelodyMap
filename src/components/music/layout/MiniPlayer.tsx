@@ -156,8 +156,8 @@ export function MiniPlayer({
         "fixed z-40 h-14 sm:h-16 flex flex-col justify-between transition-all duration-300",
         "bottom-[calc(70px+var(--mm-inset-bottom,0px))] lg:bottom-0",
         "mx-2.5 sm:mx-4 max-w-lg left-0 right-0 sm:mx-auto lg:max-w-none lg:mx-0",
-        "rounded-2xl lg:rounded-none border border-purple-300/40 dark:border-purple-500/30 lg:border-x-0 lg:border-b-0 lg:border-t lg:border-hair-strong",
-        "bg-white/90 dark:bg-[#150d24]/90 backdrop-blur-xl shadow-xl shadow-purple-900/10 dark:shadow-black/60",
+        "rounded-2xl lg:rounded-none border border-purple-300/40 lg:border-x-0 lg:border-b-0 lg:border-t lg:border-hair-strong",
+        "bg-white/90 backdrop-blur-xl shadow-xl shadow-purple-900/10",
         sidebarCollapsed ? "lg:left-[72px]" : "lg:left-[260px]",
       )}
     >
@@ -185,13 +185,13 @@ export function MiniPlayer({
       <div className="relative flex-1 flex items-center justify-between px-3 gap-2.5 overflow-hidden">
         {/* Swipe Feedback Cues */}
         {dragX < -15 && (
-          <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1 text-[11px] font-bold text-primary dark:text-purple-300 pointer-events-none animate-fade-in z-20 bg-primary/10 px-2 py-0.5 rounded-full border border-primary/20 backdrop-blur-sm">
+          <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1 text-[11px] font-bold text-primary pointer-events-none animate-fade-in z-20 bg-primary/10 px-2 py-0.5 rounded-full border border-primary/20 backdrop-blur-sm">
             <span>Next</span>
             <SkipForward className="h-3.5 w-3.5" />
           </div>
         )}
         {dragX > 15 && onPrevious && (
-          <div className="absolute left-3 top-1/2 -translate-y-1/2 flex items-center gap-1 text-[11px] font-bold text-primary dark:text-purple-300 pointer-events-none animate-fade-in z-20 bg-primary/10 px-2 py-0.5 rounded-full border border-primary/20 backdrop-blur-sm">
+          <div className="absolute left-3 top-1/2 -translate-y-1/2 flex items-center gap-1 text-[11px] font-bold text-primary pointer-events-none animate-fade-in z-20 bg-primary/10 px-2 py-0.5 rounded-full border border-primary/20 backdrop-blur-sm">
             <SkipBack className="h-3.5 w-3.5" />
             <span>Prev</span>
           </div>

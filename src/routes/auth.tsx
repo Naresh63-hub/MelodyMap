@@ -412,7 +412,7 @@ function AuthPage() {
 
   return (
     <div
-      className="fixed inset-0 h-dvh max-h-dvh w-full bg-[#F8F5FF] dark:bg-[#0D0819] text-[#211536] dark:text-[#FFFFFF] selection:bg-[#F3EEFF] dark:selection:bg-[#2E1065] selection:text-[#8B5CF6] dark:selection:text-[#C084FC] transition-colors duration-300 overflow-x-hidden overflow-y-auto flex flex-col justify-between"
+      className="fixed inset-0 h-dvh max-h-dvh w-full bg-[#F8F5FF] text-[#211536] selection:bg-[#F3EEFF] selection:text-[#8B5CF6] transition-colors duration-300 overflow-x-hidden overflow-y-auto flex flex-col justify-between"
       style={{
         WebkitOverflowScrolling: "touch",
         touchAction: "pan-y",
@@ -470,14 +470,14 @@ function AuthPage() {
             </picture>
           </div>
           <span className="text-lg sm:text-2xl font-black tracking-tight font-display">
-            <span className="text-[#211536] dark:text-white">Melody</span>
+            <span className="text-[#211536]">Melody</span>
             <span className="text-[#8B5CF6]">Map</span>
           </span>
         </Link>
 
         {/* Right: Tagline with Live Equalizer & Back Shortcut */}
         <div className="flex items-center gap-3 sm:gap-6">
-          <div className="hidden sm:flex items-center gap-2.5 text-xs lg:text-sm font-medium text-[#211536] dark:text-[#D4CBEA]">
+          <div className="hidden sm:flex items-center gap-2.5 text-xs lg:text-sm font-medium text-[#211536]">
             {/* Equalizer sound bars */}
             <div className="flex items-center gap-0.5 h-4" aria-hidden="true">
               <span className="w-1 h-2 bg-[#8B5CF6] rounded-full animate-pulse" />
@@ -492,7 +492,7 @@ function AuthPage() {
           <Link
             to="/"
             aria-label="Back to App"
-            className="flex items-center gap-1.5 text-xs font-semibold text-[#746A85] dark:text-[#A69ABD] hover:text-[#8B5CF6] dark:hover:text-[#C084FC] transition-colors py-2 px-3 sm:px-3.5 rounded-full bg-white/70 dark:bg-white/10 hover:bg-white/90 dark:hover:bg-white/20 border border-[#E9D8FF]/60 dark:border-purple-800/30 shadow-xs min-h-[44px] min-w-[44px] justify-center cursor-pointer"
+            className="flex items-center gap-1.5 text-xs font-semibold text-[#746A85] hover:text-[#8B5CF6] transition-colors py-2 px-3 sm:px-3.5 rounded-full bg-white/70 hover:bg-white/90 border border-[#E9D8FF]/60 shadow-xs min-h-[44px] min-w-[44px] justify-center cursor-pointer"
           >
             <ArrowLeft aria-hidden="true" className="w-4 h-4" />
             <span className="hidden sm:inline">Back</span>
@@ -506,7 +506,7 @@ function AuthPage() {
           {/* LEFT COLUMN: Hero Artwork Showcase */}
           <div className="lg:col-span-7 xl:col-span-7 flex flex-col items-center lg:items-start text-center lg:text-left">
             {/* Big Headline */}
-            <h1 className="text-2xl sm:text-4xl lg:text-[46px] font-black text-[#211536] dark:text-white tracking-tight leading-[1.15]">
+            <h1 className="text-2xl sm:text-4xl lg:text-[46px] font-black text-[#211536] tracking-tight leading-[1.15]">
               Your Music<br className="hidden sm:inline" />{" "}
               Journey{" "}
               <span className="bg-gradient-to-r from-[#8B5CF6] via-[#EC4899] to-[#FF7A00] bg-clip-text text-transparent">
@@ -516,7 +516,7 @@ function AuthPage() {
 
             {/* Subtitle & Gradient Accent Underline */}
             <div className="mt-1.5 sm:mt-3 inline-block">
-              <p className="text-xs sm:text-base lg:text-lg font-bold text-[#211536] dark:text-[#E2D9F3] tracking-wide">
+              <p className="text-xs sm:text-base lg:text-lg font-bold text-[#211536] tracking-wide">
                 Discover. Feel. Play.
               </p>
               <div className="mt-1 h-1 w-14 sm:w-20 rounded-full bg-gradient-to-r from-[#FF7A00] via-[#EC4899] to-[#8B5CF6] mx-auto lg:mx-0" />
@@ -555,17 +555,17 @@ function AuthPage() {
             </div>
 
             {/* Bottom Capsule Pill: 3 Highlights (showcase on large screens) */}
-            <div className="hidden lg:inline-flex flex-wrap items-center justify-center lg:justify-start gap-2.5 sm:gap-3.5 px-4 sm:px-5 py-2.5 rounded-full bg-white/80 dark:bg-[#1E1435]/80 backdrop-blur-md border border-[#E9D8FF] dark:border-purple-700/30 shadow-xs text-xs font-semibold text-[#211536] dark:text-white">
+            <div className="hidden lg:inline-flex flex-wrap items-center justify-center lg:justify-start gap-2.5 sm:gap-3.5 px-4 sm:px-5 py-2.5 rounded-full bg-white/80 backdrop-blur-md border border-[#E9D8FF] shadow-xs text-xs font-semibold text-[#211536]">
               <div className="flex items-center gap-1.5">
                 <Music className="w-3.5 h-3.5 text-[#8B5CF6]" />
                 <span>Personalized Recommendations</span>
               </div>
-              <div className="hidden sm:block h-3.5 w-px bg-[#E9D8FF] dark:bg-purple-700/50" />
+              <div className="hidden sm:block h-3.5 w-px bg-[#E9D8FF]" />
               <div className="flex items-center gap-1.5">
                 <Heart className="w-3.5 h-3.5 text-[#EC4899]" />
                 <span>Create Your Mixes</span>
               </div>
-              <div className="hidden sm:block h-3.5 w-px bg-[#E9D8FF] dark:bg-purple-700/50" />
+              <div className="hidden sm:block h-3.5 w-px bg-[#E9D8FF]" />
               <div className="flex items-center gap-1.5">
                 <Mic className="w-3.5 h-3.5 text-[#8B5CF6]" />
                 <span>Listen to Podcasts</span>
@@ -575,7 +575,7 @@ function AuthPage() {
 
           {/* RIGHT COLUMN: Premium Floating Authentication Card */}
           <div className="lg:col-span-5 xl:col-span-5 flex justify-center w-full">
-            <div className="w-full max-w-[420px] rounded-[28px] sm:rounded-[32px] bg-white dark:bg-[#1B132E] border border-[#E9D8FF] dark:border-purple-800/40 p-4 sm:p-8 shadow-[0_20px_50px_-10px_rgba(139,92,246,0.12)] dark:shadow-[0_24px_60px_-12px_rgba(0,0,0,0.6)] backdrop-blur-2xl space-y-3 sm:space-y-4 relative">
+            <div className="w-full max-w-[420px] rounded-[28px] sm:rounded-[32px] bg-white border border-[#E9D8FF] p-4 sm:p-8 shadow-[0_20px_50px_-10px_rgba(139,92,246,0.12)] backdrop-blur-2xl space-y-3 sm:space-y-4 relative">
               {/* Card Top Logo with Glowing Halo */}
               <div className="flex justify-center -mt-1">
                 <div className="relative">
@@ -595,14 +595,14 @@ function AuthPage() {
 
               {/* Form Title & Context */}
               <div className="text-center space-y-1">
-                <h2 className="text-xl sm:text-2xl font-black tracking-tight text-[#211536] dark:text-white font-display">
+                <h2 className="text-xl sm:text-2xl font-black tracking-tight text-[#211536] font-display">
                   {mode === "signin" && "Welcome to MelodyMap"}
                   {mode === "signup" && "Join MelodyMap"}
                   {mode === "verify_email" && "Check Your Inbox"}
                   {mode === "forgot" && "Reset Password"}
                   {mode === "reset_password" && "Set New Password"}
                 </h2>
-                <p className="text-xs sm:text-sm text-[#746A85] dark:text-[#A69ABD]">
+                <p className="text-xs sm:text-sm text-[#746A85]">
                   {mode === "signin" && "Sign in to continue your musical journey"}
                   {mode === "signup" && "Start your musical journey"}
                   {mode === "verify_email" && `We've sent a verification link to ${email || "your email"}.`}
@@ -617,7 +617,7 @@ function AuthPage() {
                   id="auth-error-note"
                   role="alert"
                   aria-live="assertive"
-                  className="flex items-start gap-2.5 rounded-2xl bg-[#FFF5F5] dark:bg-rose-950/30 border border-[#FED7D7] dark:border-rose-800/40 p-3 text-xs text-[#C53030] dark:text-rose-300 animate-fade-in"
+                  className="flex items-start gap-2.5 rounded-2xl bg-[#FFF5F5] border border-[#FED7D7] p-3 text-xs text-[#C53030] animate-fade-in"
                 >
                   <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0 mt-0.5" />
                   <p className="flex-1 font-medium leading-relaxed">{errorNote}</p>
@@ -625,7 +625,7 @@ function AuthPage() {
                     type="button"
                     onClick={() => setErrorNote(null)}
                     aria-label="Dismiss error"
-                    className="text-[#C53030]/70 hover:text-[#C53030] dark:text-rose-400/70 dark:hover:text-rose-200 p-0.5 rounded cursor-pointer min-h-[32px] min-w-[32px] inline-flex items-center justify-center -mr-1 -mt-0.5"
+                    className="text-[#C53030]/70 hover:text-[#C53030] p-0.5 rounded cursor-pointer min-h-[32px] min-w-[32px] inline-flex items-center justify-center -mr-1 -mt-0.5"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -636,7 +636,7 @@ function AuthPage() {
                 <div
                   role="status"
                   aria-live="polite"
-                  className="flex items-start gap-2.5 rounded-2xl bg-[#F1EBFF] dark:bg-purple-950/40 border border-[#E9D8FF] dark:border-purple-800/40 p-3 text-xs text-[#8B5CF6] dark:text-purple-300 animate-fade-in"
+                  className="flex items-start gap-2.5 rounded-2xl bg-[#F1EBFF] border border-[#E9D8FF] p-3 text-xs text-[#8B5CF6] animate-fade-in"
                 >
                   <CheckCircle2 aria-hidden="true" className="h-4 w-4 shrink-0 mt-0.5" />
                   <p className="flex-1 font-medium leading-relaxed">{successNote}</p>
@@ -644,7 +644,7 @@ function AuthPage() {
                     type="button"
                     onClick={() => setSuccessNote(null)}
                     aria-label="Dismiss notification"
-                    className="text-[#8B5CF6]/70 hover:text-[#8B5CF6] dark:text-purple-300/70 dark:hover:text-purple-200 p-0.5 rounded cursor-pointer min-h-[32px] min-w-[32px] inline-flex items-center justify-center -mr-1 -mt-0.5"
+                    className="text-[#8B5CF6]/70 hover:text-[#8B5CF6] p-0.5 rounded cursor-pointer min-h-[32px] min-w-[32px] inline-flex items-center justify-center -mr-1 -mt-0.5"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -659,7 +659,7 @@ function AuthPage() {
                     variant="outline"
                     disabled={googleBusy || submitting}
                     onClick={handleGoogleSignIn}
-                    className="w-full h-11 rounded-full bg-white dark:bg-[#23183D] hover:bg-[#FAF9FF] dark:hover:bg-[#2B1D4A] text-[#211536] dark:text-white border border-[#E9D8FF] dark:border-purple-800/40 font-semibold flex items-center justify-center gap-2.5 shadow-xs active:scale-[0.99] transition-all text-xs sm:text-sm cursor-pointer"
+                    className="w-full h-11 rounded-full bg-white hover:bg-[#FAF9FF] text-[#211536] border border-[#E9D8FF] font-semibold flex items-center justify-center gap-2.5 shadow-xs active:scale-[0.99] transition-all text-xs sm:text-sm cursor-pointer"
                   >
                     {googleBusy ? (
                       <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin text-[#8B5CF6]" />
@@ -687,8 +687,8 @@ function AuthPage() {
                   </Button>
 
                   <div className="relative flex items-center justify-center my-1.5">
-                    <div className="border-t border-[#E9D8FF] dark:border-purple-900/50 w-full" />
-                    <span className="bg-white dark:bg-[#1B132E] px-2.5 text-[10px] font-bold text-[#746A85] dark:text-[#A69ABD] uppercase tracking-wider">
+                    <div className="border-t border-[#E9D8FF] w-full" />
+                    <span className="bg-white px-2.5 text-[10px] font-bold text-[#746A85] uppercase tracking-wider">
                       OR
                     </span>
                   </div>
@@ -700,7 +700,7 @@ function AuthPage() {
                 <div
                   role="tablist"
                   aria-label="Authentication mode"
-                  className="flex rounded-full bg-[#F1EBFF] dark:bg-[#130D22] p-1 border border-[#E9D8FF] dark:border-purple-900/40 shadow-xs"
+                  className="flex rounded-full bg-[#F1EBFF] p-1 border border-[#E9D8FF] shadow-xs"
                 >
                   <button
                     type="button"
@@ -715,7 +715,7 @@ function AuthPage() {
                     className={`flex-1 rounded-full py-2 min-h-[44px] flex items-center justify-center text-xs font-bold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8B5CF6] cursor-pointer ${
                       mode === "signin"
                         ? "bg-[#8B5CF6] text-white shadow-sm"
-                        : "text-[#746A85] dark:text-[#A69ABD] hover:text-[#211536] dark:hover:text-white font-semibold"
+                        : "text-[#746A85] hover:text-[#211536] font-semibold"
                     }`}
                   >
                     Sign In
@@ -733,7 +733,7 @@ function AuthPage() {
                     className={`flex-1 rounded-full py-2 min-h-[44px] flex items-center justify-center text-xs font-bold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8B5CF6] cursor-pointer ${
                       mode === "signup"
                         ? "bg-[#8B5CF6] text-white shadow-sm"
-                        : "text-[#746A85] dark:text-[#A69ABD] hover:text-[#211536] dark:hover:text-white font-semibold"
+                        : "text-[#746A85] hover:text-[#211536] font-semibold"
                     }`}
                   >
                     Create Account
@@ -744,21 +744,21 @@ function AuthPage() {
               {/* Dedicated Verify Email Screen */}
               {mode === "verify_email" && (
                 <div className="space-y-4 py-2">
-                  <div className="rounded-2xl bg-[#F8F5FF] dark:bg-[#160F25] border border-[#E9D8FF] dark:border-[rgba(168,85,247,0.22)] p-4 sm:p-5 space-y-3">
+                  <div className="rounded-2xl bg-[#F8F5FF] border border-[#E9D8FF] p-4 sm:p-5 space-y-3">
                     <div className="flex items-center gap-3">
-                      <div className="h-11 w-11 rounded-2xl bg-[#F1EBFF] dark:bg-[#24183D] text-[#8B5CF6] dark:text-[#C084FC] flex items-center justify-center shrink-0 border border-[#E9D8FF] dark:border-[rgba(168,85,247,0.25)]">
+                      <div className="h-11 w-11 rounded-2xl bg-[#F1EBFF] text-[#8B5CF6] flex items-center justify-center shrink-0 border border-[#E9D8FF]">
                         <Mail aria-hidden="true" className="h-5 w-5" />
                       </div>
                       <div>
-                        <p className="text-xs sm:text-sm font-semibold text-[#211536] dark:text-white">Verification Link Sent</p>
-                        <p className="text-[11px] text-[#746A85] dark:text-[#D4CBEA] break-all font-mono mt-0.5">{email}</p>
+                        <p className="text-xs sm:text-sm font-semibold text-[#211536]">Verification Link Sent</p>
+                        <p className="text-[11px] text-[#746A85] break-all font-mono mt-0.5">{email}</p>
                       </div>
                     </div>
 
-                    <div className="text-[11px] text-[#746A85] dark:text-[#D4CBEA] space-y-1.5 border-t border-[#E9D8FF] dark:border-[rgba(168,85,247,0.18)] pt-3">
+                    <div className="text-[11px] text-[#746A85] space-y-1.5 border-t border-[#E9D8FF] pt-3">
                       <p>1. Open your inbox and tap the confirmation link.</p>
                       <p>2. Check your spam or promotions folder if not received in 1 minute.</p>
-                      <p className="text-[#8B5CF6] dark:text-[#C084FC] font-medium pt-1">
+                      <p className="text-[#8B5CF6] font-medium pt-1">
                         Tip: In Gmail/Outlook in-app browsers, tap (⋮) &gt; "Open in Chrome / Browser" to ensure your session persists.
                       </p>
                     </div>
@@ -770,12 +770,12 @@ function AuthPage() {
                       variant="outline"
                       disabled={resending || resendCooldown > 0}
                       onClick={handleResendVerification}
-                      className="w-full h-11 rounded-full border-[#E9D8FF] dark:border-purple-800/40 text-[#211536] dark:text-white bg-white dark:bg-[#171126] hover:bg-[#FAF9FF] dark:hover:bg-[#24183D] text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                      className="w-full h-11 rounded-full border-[#E9D8FF] text-[#211536] bg-white hover:bg-[#FAF9FF] text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
                     >
                       {resending ? (
                         <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin text-[#8B5CF6]" />
                       ) : (
-                        <RefreshCw aria-hidden="true" className="h-3.5 w-3.5 text-[#8B5CF6] dark:text-[#A855F7]" />
+                        <RefreshCw aria-hidden="true" className="h-3.5 w-3.5 text-[#8B5CF6]" />
                       )}
                       <span>
                         {resendCooldown > 0
@@ -804,7 +804,7 @@ function AuthPage() {
                 <form id="auth-form" onSubmit={handleSubmit} className="space-y-3.5">
                   {mode === "signup" && (
                     <div className="space-y-1">
-                      <Label htmlFor="auth-name" className="text-xs font-semibold text-[#211536] dark:text-purple-100 flex items-center gap-1.5">
+                      <Label htmlFor="auth-name" className="text-xs font-semibold text-[#211536] flex items-center gap-1.5">
                         <User aria-hidden="true" className="w-3.5 h-3.5 text-[#8B5CF6]" />
                         <span>Full Name</span>
                       </Label>
@@ -821,7 +821,7 @@ function AuthPage() {
                           disabled={submitting}
                           aria-invalid={Boolean(errorNote)}
                           aria-describedby={errorNote ? "auth-error-note" : undefined}
-                          className="pl-11 pr-4 bg-[#EAF0FF] dark:bg-[#160F25] border-[#E9D8FF] dark:border-purple-800/40 text-[#211536] dark:text-white placeholder:text-[#746A85]/50 dark:placeholder:text-purple-400/60 h-11 rounded-full focus-visible:ring-2 focus-visible:ring-[#8B5CF6]/30 focus:border-[#8B5CF6] text-xs font-medium"
+                          className="pl-11 pr-4 bg-[#EAF0FF] border-[#E9D8FF] text-[#211536] placeholder:text-[#746A85]/50 h-11 rounded-full focus-visible:ring-2 focus-visible:ring-[#8B5CF6]/30 focus:border-[#8B5CF6] text-xs font-medium"
                           required
                         />
                       </div>
@@ -830,7 +830,7 @@ function AuthPage() {
 
                   {mode !== "reset_password" && (
                     <div className="space-y-1">
-                      <Label htmlFor="auth-email" className="text-xs font-semibold text-[#211536] dark:text-purple-100 flex items-center gap-1.5">
+                      <Label htmlFor="auth-email" className="text-xs font-semibold text-[#211536] flex items-center gap-1.5">
                         <Mail aria-hidden="true" className="w-3.5 h-3.5 text-[#8B5CF6]" />
                         <span>Email Address</span>
                       </Label>
@@ -847,7 +847,7 @@ function AuthPage() {
                           disabled={submitting}
                           aria-invalid={Boolean(errorNote)}
                           aria-describedby={errorNote ? "auth-error-note" : undefined}
-                          className="pl-11 pr-4 bg-[#EAF0FF] dark:bg-[#160F25] border-[#E9D8FF] dark:border-purple-800/40 text-[#211536] dark:text-white placeholder:text-[#746A85]/50 dark:placeholder:text-purple-400/60 h-11 rounded-full focus-visible:ring-2 focus-visible:ring-[#8B5CF6]/30 focus:border-[#8B5CF6] text-xs font-medium"
+                          className="pl-11 pr-4 bg-[#EAF0FF] border-[#E9D8FF] text-[#211536] placeholder:text-[#746A85]/50 h-11 rounded-full focus-visible:ring-2 focus-visible:ring-[#8B5CF6]/30 focus:border-[#8B5CF6] text-xs font-medium"
                           required
                         />
                       </div>
@@ -857,7 +857,7 @@ function AuthPage() {
                   {mode !== "forgot" && (
                     <div className="space-y-1">
                       <div className="flex items-center justify-between">
-                        <Label htmlFor="auth-password" className="text-xs font-semibold text-[#211536] dark:text-purple-100 flex items-center gap-1.5">
+                        <Label htmlFor="auth-password" className="text-xs font-semibold text-[#211536] flex items-center gap-1.5">
                           <Lock aria-hidden="true" className="w-3.5 h-3.5 text-[#8B5CF6]" />
                           <span>{mode === "reset_password" ? "New Password" : "Password"}</span>
                         </Label>
@@ -889,7 +889,7 @@ function AuthPage() {
                           disabled={submitting}
                           aria-invalid={Boolean(errorNote)}
                           aria-describedby={errorNote ? "auth-error-note" : undefined}
-                          className="pl-11 pr-12 bg-[#EAF0FF] dark:bg-[#160F25] border-[#E9D8FF] dark:border-purple-800/40 text-[#211536] dark:text-white placeholder:text-[#746A85]/50 dark:placeholder:text-purple-400/60 h-11 rounded-full focus-visible:ring-2 focus-visible:ring-[#8B5CF6]/30 focus:border-[#8B5CF6] text-xs font-medium"
+                          className="pl-11 pr-12 bg-[#EAF0FF] border-[#E9D8FF] text-[#211536] placeholder:text-[#746A85]/50 h-11 rounded-full focus-visible:ring-2 focus-visible:ring-[#8B5CF6]/30 focus:border-[#8B5CF6] text-xs font-medium"
                           required
                         />
                         <button
@@ -911,8 +911,8 @@ function AuthPage() {
                       {(mode === "signup" || mode === "reset_password") && password.length > 0 && (
                         <div className="pt-1 space-y-1.5 animate-fade-in">
                           <div className="flex items-center justify-between text-[11px]">
-                            <span className="text-[#746A85] dark:text-[#D4CBEA]">Password strength:</span>
-                            <span className="font-semibold text-[#8B5CF6] dark:text-[#C084FC]">
+                            <span className="text-[#746A85]">Password strength:</span>
+                            <span className="font-semibold text-[#8B5CF6]">
                               {passwordStrength.label}
                             </span>
                           </div>
@@ -936,17 +936,17 @@ function AuthPage() {
                   {(mode === "signup" || mode === "reset_password") && (
                     <div className="space-y-1">
                       <div className="flex items-center justify-between">
-                        <Label htmlFor="auth-confirm-password" className="text-xs font-semibold text-[#211536] dark:text-purple-100 flex items-center gap-1.5">
+                        <Label htmlFor="auth-confirm-password" className="text-xs font-semibold text-[#211536] flex items-center gap-1.5">
                           <Lock aria-hidden="true" className="w-3.5 h-3.5 text-[#8B5CF6]" />
                           <span>Confirm Password</span>
                         </Label>
                         {passwordsMatch && (
-                          <span className="text-[11px] text-[#8B5CF6] dark:text-[#C084FC] font-medium flex items-center gap-1 animate-fade-in">
+                          <span className="text-[11px] text-[#8B5CF6] font-medium flex items-center gap-1 animate-fade-in">
                             <Check className="h-3 w-3" /> Passwords match
                           </span>
                         )}
                         {passwordsMismatch && (
-                          <span className="text-[11px] text-[#C53030] dark:text-rose-400 font-medium animate-fade-in">
+                          <span className="text-[11px] text-[#C53030] font-medium animate-fade-in">
                             Passwords do not match
                           </span>
                         )}
@@ -964,7 +964,7 @@ function AuthPage() {
                           disabled={submitting}
                           aria-invalid={Boolean(errorNote)}
                           aria-describedby={errorNote ? "auth-error-note" : undefined}
-                          className="pl-11 pr-12 bg-[#EAF0FF] dark:bg-[#160F25] border-[#E9D8FF] dark:border-purple-800/40 text-[#211536] dark:text-white placeholder:text-[#746A85]/50 dark:placeholder:text-purple-400/60 h-11 rounded-full focus-visible:ring-2 focus-visible:ring-[#8B5CF6]/30 focus:border-[#8B5CF6] text-xs font-medium"
+                          className="pl-11 pr-12 bg-[#EAF0FF] border-[#E9D8FF] text-[#211536] placeholder:text-[#746A85]/50 h-11 rounded-full focus-visible:ring-2 focus-visible:ring-[#8B5CF6]/30 focus:border-[#8B5CF6] text-xs font-medium"
                           required
                         />
                       </div>
@@ -1006,7 +1006,7 @@ function AuthPage() {
                     setErrorNote(null);
                     setSuccessNote(null);
                   }}
-                  className="w-full py-2 min-h-[44px] flex items-center justify-center text-xs text-[#746A85] dark:text-[#D4CBEA] hover:text-[#211536] dark:hover:text-white font-medium transition-colors text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8B5CF6] rounded-full cursor-pointer"
+                  className="w-full py-2 min-h-[44px] flex items-center justify-center text-xs text-[#746A85] hover:text-[#211536] font-medium transition-colors text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8B5CF6] rounded-full cursor-pointer"
                 >
                   Back to Sign In
                 </button>
@@ -1017,9 +1017,9 @@ function AuthPage() {
                 <button
                   type="button"
                   onClick={continueAsGuest}
-                  className="min-h-[44px] py-1.5 px-4 inline-flex items-center justify-center gap-1.5 text-xs text-[#746A85] dark:text-[#D4CBEA] hover:text-[#8B5CF6] dark:hover:text-[#C084FC] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8B5CF6] rounded-full hover:bg-[#F1EBFF] dark:hover:bg-[#24183D] cursor-pointer"
+                  className="min-h-[44px] py-1.5 px-4 inline-flex items-center justify-center gap-1.5 text-xs text-[#746A85] hover:text-[#8B5CF6] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8B5CF6] rounded-full hover:bg-[#F1EBFF] cursor-pointer"
                 >
-                  <User aria-hidden="true" className="h-3.5 w-3.5 text-[#746A85] dark:text-[#A855F7]" />
+                  <User aria-hidden="true" className="h-3.5 w-3.5 text-[#746A85]" />
                   <span>Explore as Guest &rsaquo;</span>
                 </button>
               </div>
@@ -1035,7 +1035,7 @@ function AuthPage() {
           paddingBottom: "max(calc(var(--mm-inset-bottom, 0px) + 1.25rem), 2rem)",
         }}
       >
-        <p className="text-[11px] text-[#746A85]/70 dark:text-[#948BA8]/70">
+        <p className="text-[11px] text-[#746A85]/70">
           MelodyMap &bull; Stream everywhere with zero interruptions
         </p>
       </footer>

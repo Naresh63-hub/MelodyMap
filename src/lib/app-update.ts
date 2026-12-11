@@ -14,7 +14,7 @@
 import { App } from "@capacitor/app";
 import { safeStorage } from "@/lib/safe-storage";
 
-export const CURRENT_APP_VERSION = "1.3.15";
+export const CURRENT_APP_VERSION = "1.3.16";
 export const LATEST_DIRECT_APK_URL = "/MelodyMap-latest.apk";
 
 /**
@@ -33,16 +33,16 @@ export function getDirectApkRelease(): AppRelease {
     tagName: `v${CURRENT_APP_VERSION}`,
     name: `MelodyMap v${CURRENT_APP_VERSION} (Latest APK)`,
     notes: [
-      "Mid-song stall recovery: automatic seamless stream reconnect during playback",
-      "Incoming call guard: stops music cleanly on calls and blocks unexpected auto-play",
-      "Reliable in-app APK updates & direct browser/DownloadManager fallback",
-      "Offline-first stability: zero UI shaking, loops, or reloads on offline clicks",
-      "Offline local search over downloaded tracks & stories audio upgrades",
+      "Purple Dream light-only theme across web, PWA & Android status bar",
+      "Daily Mix refresh fix: always surfaces fresh songs even without new likes",
+      "320kbps full-quality offline downloads & WebAudio EQ headroom fix",
+      "Mid-song stall recovery & incoming call guard for background playback",
+      "Reliable in-app APK updates & direct DownloadManager fallback",
     ].join("\n"),
     publishedAt: new Date().toISOString(),
     apkAsset: {
       name: `MelodyMap-v${CURRENT_APP_VERSION}.apk`,
-      size: 10869083,
+      size: 10870683,
       downloadUrl,
     },
   };

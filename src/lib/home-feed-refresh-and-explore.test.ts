@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { Track } from "./types";
-import { isFuzzySameSong, sameSong, filterFeedCandidates, excludeSectionDuplicates, partitionAndRankRefreshedMix } from "./feed-freshness";
+import { buildRefreshExclusionLists, isFuzzySameSong, sameSong, filterFeedCandidates, excludeSectionDuplicates, partitionAndRankRefreshedMix } from "./feed-freshness";
 import { dedupeTracks, diversifyTrackList, type TrackLike } from "./track-dedup";
 import { ThompsonSamplingPolicy, type SessionContext } from "./bandit-policy";
 import { recentTasteArtists } from "./library";
-import { getDynamicQueries } from "./music.functions";
+import { filterDailyMixCandidates, getDynamicQueries, selectDailyMixQueries } from "./music.functions";
 
 function makeTrack(id: string, title: string, artist: string, duration = "3:30", album = `Album-${id}`): Track {
   return {
@@ -691,6 +691,93 @@ describe("Home Feed Refresh, Daily Mix Isolation, and Explore More Songs", () =>
 
       expect(result).toHaveLength(10);
       expect(result.some((t) => t.id === "old-1")).toBe(false);
+    });
+
+    it("prioritizes prevDailyMix IDs and labels ahead of 180+ sibling tracks and 250 recentSeen entries", () => {
+      const prevDailyMix: Track[] = Array.from({ length: 20 }, (_, i) =>
+        makeTrack(`prev-dm-${i + 1}`, `Daily Song ${i + 1}`, `Singer ${i + 1}`),
+      );
+      const otherSectionTracks: Track[] = Array.from({ length: 180 }, (_, i) =>
+        makeTrack(`other-${i + 1}`, `Other Song ${i + 1}`, `Other Artist ${i + 1}`),
+      );
+      const globalRecentSeen = Array.from({ length: 250 }, (_, i) => `seen-${i + 1}`);
+
+      const { excludeLabels, recentSeenIds } = buildRefreshExclusionLists({
+        previousTracks: prevDailyMix,
+        otherSectionTracks,
+        recentSeenIds: globalRecentSeen,
+        formatLabel: (t) => `${t.title} — ${t.artist}`,
+        isExplicitRefresh: true,
+      });
+
+      expect(excludeLabels).toHaveLength(250);
+      expect(recentSeenIds).toHaveLength(250);
+      for (const t of prevDailyMix) {
+        expect(excludeLabels).toContain(t.id);
+        expect(excludeLabels).toContain(`${t.title} — ${t.artist}`);
+        expect(recentSeenIds).toContain(t.id);
+      }
+
+      const nonRefresh = buildRefreshExclusionLists({
+        previousTracks: prevDailyMix,
+        otherSectionTracks,
+        recentSeenIds: globalRecentSeen,
+        formatLabel: (t) => `${t.title} — ${t.artist}`,
+        isExplicitRefresh: false,
+      });
+      expect(nonRefresh.excludeLabels).not.toContain("prev-dm-1");
+    });
+
+    it("clamps Daily Mix JioSaavn search pages to 1..3 and adds adjacent queries even with unchanged taste", () => {
+      const batchPage5 = selectDailyMixQueries({
+        languages: ["Telugu"],
+        artists: ["Anirudh Ravichander", "Thaman S"],
+        recentSeeds: ["Anirudh Ravichander"],
+        liked: ["Fear Song — Anirudh Ravichander"],
+        downloaded: [],
+        isNewUser: false,
+        dateSeed: "2026-12-10-12345",
+        refreshNonce: 12345,
+        page: 5,
+      });
+
+      expect(batchPage5.queryPage).toBe(3);
+      expect(batchPage5.pickedQueries.length).toBeGreaterThanOrEqual(8);
+      expect(batchPage5.exploratoryBackfillQueries.length).toBeGreaterThan(0);
+      // Should introduce non-seed artists/composers so static taste still explores new songs
+      const includesAdjacent = batchPage5.pickedQueries.some(
+        (q) => !q.toLowerCase().includes("anirudh") && !q.toLowerCase().includes("thaman"),
+      );
+      expect(includesAdjacent).toBe(true);
+    });
+
+    it("relaxes recentSeenIds on Tier-2 while still excluding prevDailyMix and liked/downloaded tracks", () => {
+      const candidates: Track[] = [
+        { ...makeTrack("prev-1", "Previous Daily Mix Track", "Artist A"), durationSeconds: 200 },
+        { ...makeTrack("liked-1", "Liked Track", "Artist B"), durationSeconds: 210 },
+        { ...makeTrack("seen-old-1", "Previously Seen Song", "Artist C"), durationSeconds: 220 },
+        { ...makeTrack("fresh-1", "Completely Unseen Song", "Artist D"), durationSeconds: 230 },
+      ];
+
+      const strict = filterDailyMixCandidates(candidates, {
+        liked: ["Liked Track — Artist B"],
+        exclude: ["prev-1", "Previous Daily Mix Track — Artist A"],
+        recentSeenIds: ["seen-old-1"],
+        languages: [],
+        isNewUser: false,
+        relaxRecentSeen: false,
+      });
+      expect(strict.map((t) => t.id)).toEqual(["fresh-1"]);
+
+      const relaxed = filterDailyMixCandidates(candidates, {
+        liked: ["Liked Track — Artist B"],
+        exclude: ["prev-1", "Previous Daily Mix Track — Artist A"],
+        recentSeenIds: ["seen-old-1"],
+        languages: [],
+        isNewUser: false,
+        relaxRecentSeen: true,
+      });
+      expect(relaxed.map((t) => t.id)).toEqual(["seen-old-1", "fresh-1"]);
     });
   });
 });

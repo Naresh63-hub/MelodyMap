@@ -21,11 +21,14 @@ describe("Dynamic Artwork Color Theming", () => {
     expect(violetLum).toBeLessThan(0.4);
   });
 
-  it("clamps dark colors to maintain readability on dark backgrounds", () => {
+  it("clamps extreme dark or ultra-bright pastel colors for crisp readability on light surfaces", () => {
     const ultraDark = { r: 5, g: 5, b: 5 };
-    const clamped = clampReadableLuminance(ultraDark);
-    const lum = getRelativeLuminance(clamped);
-    expect(lum).toBeGreaterThanOrEqual(0.2);
+    const clampedDark = clampReadableLuminance(ultraDark);
+    expect(getRelativeLuminance(clampedDark)).toBeGreaterThanOrEqual(0.2);
+
+    const ultraBright = { r: 252, g: 250, b: 255 };
+    const clampedBright = clampReadableLuminance(ultraBright);
+    expect(getRelativeLuminance(clampedBright)).toBeLessThanOrEqual(0.55);
   });
 
   it("blends arbitrary hues with Deep Violet to maintain brand identity", () => {

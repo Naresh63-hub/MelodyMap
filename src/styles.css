@@ -2,13 +2,10 @@
 @source "../src";
 @import "tw-animate-css";
 
-@custom-variant dark (&:is(.dark *));
-
 /*
- * MelodyMap Design System
- * Midnight Plum & Neon Rose streaming aesthetic.
- * Deep black-cherry velvet base (#1B1217), smoked plum surfaces (#231720, #2B1D26, #362230),
- * and a luminous coral-rose accent (#F7809C).
+ * MelodyMap Design System — Purple Dream / Lilac Sunrise (Light)
+ * Clean premium lavender-tinted white canvas (#FAF9FF), white cards (#FFFFFF),
+ * gentle violet borders (#E9DDFD), and royal violet accents (#7C3AED).
  */
 
 @theme inline {
@@ -26,8 +23,8 @@
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-strong: var(--primary-strong);
-  /* Lighter Deep Violet for small text on dark surfaces (6.28:1 on card). */
-  --color-primary-soft: #a78bfa;
+  /* Deeper Violet for accessible small text on light card surfaces. */
+  --color-primary-soft: #6d28d9;
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
@@ -50,8 +47,8 @@
   --color-surface-elevated: var(--surface-elevated);
   --font-display: "Plus Jakarta Sans", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-sans: "Inter", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --shadow-lift: 0 6px 20px -6px rgba(0, 0, 0, 0.45);
-  --shadow-overlay: 0 12px 40px -12px rgba(0, 0, 0, 0.55);
+  --shadow-lift: 0 6px 20px -6px rgba(109, 40, 217, 0.14);
+  --shadow-overlay: 0 12px 40px -12px rgba(21, 15, 40, 0.18);
 }
 
 :root {
@@ -66,114 +63,14 @@
 }
 
 /*
- * 1. Theme A: Midnight Music (Dark)
- * Reference: First uploaded image
- * Background: near-black midnight navy (#0B0813 / #080511)
- * Surfaces: dark navy and charcoal with subtle violet undertones (#130E24, #171128, #1E1738)
- * Cards: dark glass-like surfaces with thin violet borders (#18122B, border: rgba(168, 85, 247, 0.18))
- * Primary accent: electric violet (#7C3AED / #8B5CF6)
- * Secondary accents: neon blue (#2563EB), magenta (#E040FB), pink (#EC4899), warm orange (#FF8A35)
- * Text: white headings (#FFFFFF) and soft lavender secondary text (#D4CBEA / #A69ABD)
- * Music artwork: vibrant blue, purple, pink and orange
- * Subtle neon glow effects, not excessive shadows
+ * Purple Dream (Light) Design Tokens
+ * Background: clean white with a subtle lavender tint (#FAF9FF)
+ * Surfaces: white (#FFFFFF) and soft lavender (#F4F0FB / #EDE8F8)
+ * Cards: white (#FFFFFF) with gentle violet borders (#E9DDFD)
+ * Primary accent: royal violet (#7C3AED)
+ * Text: deep navy/purple (#150F28), secondary text (#6E6582)
  */
 :root,
-html.dark,
-.dark {
-  color-scheme: dark;
-
-  --bg-main: #0b0813;
-  --bg-sidebar: #130d22;
-  --bg-secondary: #171128;
-  --bg-card: #18122b;
-  --bg-elevated: #24183d;
-  --bg-elevated-2: #2e1065;
-
-  --text-primary: #ffffff;
-  --text-secondary: #d4cbea;
-  --text-muted: #a69abd;
-
-  --background: #0b0813;
-  --foreground: #ffffff;
-
-  /* Surfaces */
-  --card: #18122b;
-  --card-foreground: #ffffff;
-  --surface: #140d24;
-  --surface-foreground: #ffffff;
-  --surface-elevated: #22183c;
-  --popover: #18122b;
-  --popover-foreground: #ffffff;
-
-  /* Primary Accent: Electric Violet #8B5CF6 / #7C3AED */
-  --primary: #8b5cf6;
-  --primary-strong: #7c3aed;
-  --primary-hover: #a855f7;
-  --primary-pressed: #6d28d9;
-  --primary-foreground: #ffffff;
-  --accent: #8b5cf6;
-  --accent-foreground: #ffffff;
-  --color-bright-violet: #a855f7;
-  --color-soft-violet: #a78bfa;
-
-  /* Secondary: Smoked deep atmospheric surfaces */
-  --secondary: #22183d;
-  --secondary-foreground: #d4cbea;
-
-  /* Muted */
-  --muted: #171128;
-  --muted-foreground: #a69abd;
-
-  /* Functional */
-  --destructive: #ef4444;
-  --destructive-foreground: #ffffff;
-  --success: #22c55e;
-  --warning: #f59e0b;
-
-  /* Borders: Hairline violet */
-  --border: rgba(168, 85, 247, 0.18);
-  --input: rgba(168, 85, 247, 0.16);
-  --ring: #8b5cf6;
-  --ring-soft: rgba(168, 85, 247, 0.35);
-
-  /* Interactive surface steps */
-  --surface-hover: rgba(168, 85, 247, 0.12);
-  --surface-hover-strong: rgba(168, 85, 247, 0.22);
-
-  /* Chip / hairline scales */
-  --chip-subtle: rgba(168, 85, 247, 0.08);
-  --chip: #1c1530;
-  --chip-strong: #24183d;
-  --hair: rgba(168, 85, 247, 0.14);
-  --hair-strong: rgba(168, 85, 247, 0.24);
-
-  /* Glass system surfaces */
-  --glass-panel-bg: rgba(20, 14, 34, 0.92);
-  --glass-bg: rgba(23, 17, 38, 0.85);
-  --glass-bg-md: rgba(23, 17, 38, 0.90);
-  --glass-bg-soft: rgba(168, 85, 247, 0.12);
-  --glass-bg-heavy: rgba(11, 8, 19, 0.96);
-  --glass-border: rgba(168, 85, 247, 0.18);
-  --glass-border-strong: rgba(168, 85, 247, 0.28);
-  --glass-hi: rgba(255, 255, 255, 0.12);
-
-  --selection-bg: #2e1065;
-  --scrollbar-thumb: rgba(139, 92, 246, 0.35);
-  --scrollbar-thumb-hover: rgba(168, 85, 247, 0.6);
-}
-
-/*
- * 2. Theme B: Purple Dream (Light)
- * Reference: Second uploaded image
- * Background: clean premium white with a very subtle lavender tint (#FAF9FF)
- * Surfaces: white (#FFFFFF) and soft lavender (#F4F0FB / #EDE8F8)
- * Cards: white (#FFFFFF) with gentle violet borders (#E9DDFD) and elegant soft shadows
- * Primary accent: royal violet (#7C3AED)
- * Secondary accents: purple, pink, blue and orange
- * Text: deep navy/purple (#150F28 / #191329), secondary text (#6E6582 / #716A80)
- * Music artwork: vibrant and colorful
- * Soft gradients and elegant shadows
- */
 html.light {
   color-scheme: light;
 
@@ -331,30 +228,6 @@ html.light {
   }
 
   body {
-    background-color: var(--color-background);
-    background-image: 
-      /* Deep edge vignette keeping the outer edges and corners in darkest obsidian */
-      radial-gradient(ellipse 110% 90% at 50% 50%, transparent 45%, rgba(8, 5, 14, 0.94) 100%),
-      /* Controlled violet atmospheric lighting centered behind the main content */
-      radial-gradient(ellipse 75% 45% at 50% 20%, rgba(139, 92, 246, 0.16) 0%, transparent 60%),
-      /* Soft top-right neon magenta/violet bloom */
-      radial-gradient(ellipse 55% 40% at 85% 10%, rgba(255, 46, 126, 0.10) 0%, transparent 50%),
-      /* Center-left subtle deep purple depth */
-      radial-gradient(ellipse 60% 45% at 10% 45%, rgba(36, 24, 61, 0.40) 0%, transparent 60%),
-      /* Layered deep-purple base gradient */
-      linear-gradient(180deg, #130d22 0%, #0e091a 40%, #0b0813 100%);
-    background-attachment: fixed;
-    background-repeat: no-repeat;
-    background-size: cover;
-    color: var(--color-foreground);
-    font-family: var(--font-sans);
-    font-weight: 400;
-    text-rendering: optimizeLegibility;
-    -webkit-font-smoothing: antialiased;
-    min-height: 100vh;
-  }
-
-  html.light body {
     background-color: #f8f7ff;
     background-image:
       /* Top header lavender morning bloom */
@@ -365,7 +238,15 @@ html.light {
       radial-gradient(ellipse 60% 45% at 10% 35%, rgba(196, 181, 253, 0.25) 0%, transparent 60%),
       /* Clean crisp Lilac Sunrise base */
       linear-gradient(180deg, #f8f7ff 0%, #f4f0fb 45%, #ede8f8 100%);
+    background-attachment: fixed;
+    background-repeat: no-repeat;
+    background-size: cover;
     color: var(--color-foreground);
+    font-family: var(--font-sans);
+    font-weight: 400;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    min-height: 100vh;
   }
 
 

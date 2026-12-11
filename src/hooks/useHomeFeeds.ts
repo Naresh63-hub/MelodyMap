@@ -6,6 +6,7 @@ import { contextEngine, applyDiscoveryDistribution, thompsonSamplingPolicy, type
 import { filterFreshVoicesTracks } from "@/lib/collaboration-discovery";
 import { getRecentlySeenIdentities, recordSeenTrackIdentities } from "@/lib/explore-history";
 import {
+  buildRefreshExclusionLists,
   excludeSectionDuplicates,
   filterFeedCandidates,
   hasPlayableDuration,
@@ -567,17 +568,17 @@ export function useHomeFeeds({
       const dailyDownloadedArtists = downloadedTracks.map((d) => d.artist).filter(Boolean);
       const dailyDislikedLabels = dislikes.slice(0, 15).map(trackLabel);
       const prevDailyMix = [...dailyMixTracksRef.current];
-      const prevDailyMixLabels = prevDailyMix.map(trackLabel);
       const prevDailyMixIds = prevDailyMix.map((t) => t.id).filter(Boolean);
 
       const otherSectionTracks = getOtherSectionTracks("dailyMix");
-      const excludeLabels = [
-        ...otherSectionTracks.map((t) => t.id),
-        ...otherSectionTracks.map(trackLabel),
-        ...(isExplicitRefresh ? prevDailyMixLabels : []),
-        ...(isExplicitRefresh ? prevDailyMixIds : []),
-      ].filter(Boolean);
-      const safeExcludeLabels = Array.from(new Set(excludeLabels)).slice(0, 250);
+      const { excludeLabels: safeExcludeLabels, recentSeenIds: safeRecentSeenIds } =
+        buildRefreshExclusionLists({
+          previousTracks: prevDailyMix,
+          otherSectionTracks,
+          recentSeenIds: getRecentlySeenIdentities(),
+          formatLabel: (t) => trackLabel(t as Track),
+          isExplicitRefresh,
+        });
 
       const isDuplicateWithOtherSections = (t: Track) => {
         if (!t) return true;
@@ -586,17 +587,6 @@ export function useHomeFeeds({
 
       setDailyMixLoading(true);
       try {
-        const recentSeenIds = isExplicitRefresh
-          ? [
-              ...new Set([
-                ...getRecentlySeenIdentities(),
-                ...prevDailyMixIds,
-                ...otherSectionTracks.map((o) => o.id).filter(Boolean),
-              ]),
-            ]
-          : [...new Set([...getRecentlySeenIdentities(), ...otherSectionTracks.map((o) => o.id).filter(Boolean)])];
-        const safeRecentSeenIds = Array.from(new Set(recentSeenIds)).slice(0, 250);
-
         const dailyMixBasePayload = {
           isNewUser,
           languages: settings.languages,
@@ -645,14 +635,18 @@ export function useHomeFeeds({
 
           let fresh = applyFeedFilters(pureMusic);
           if (fresh.length < 15) {
-            const altPage = (targetPage % 5) + 1;
-            const minimalRecentSeen = isExplicitRefresh
-              ? [...new Set([...prevDailyMixIds, ...otherSectionTracks.map((o) => o.id).filter(Boolean)])].slice(0, 250)
-              : safeRecentSeenIds;
+            const altPage = (targetPage % 3) + 1;
+            const { recentSeenIds: minimalRecentSeen } = buildRefreshExclusionLists({
+              previousTracks: prevDailyMix,
+              otherSectionTracks,
+              recentSeenIds: [],
+              formatLabel: (t) => trackLabel(t as Track),
+              isExplicitRefresh,
+            });
             const res2 = await runDailyMix({
               data: {
                 ...dailyMixBasePayload,
-                recentSeenIds: minimalRecentSeen,
+                recentSeenIds: isExplicitRefresh ? minimalRecentSeen : safeRecentSeenIds,
                 page: altPage,
                 refreshNonce: `${nonce}-alt`,
               },
@@ -673,6 +667,9 @@ export function useHomeFeeds({
                   languages: settings.languages,
                   language:
                     settings.primaryLanguage || (settings.languages.length > 0 ? settings.languages[0] : undefined),
+                  refreshNonce: `${nonce}-mood-${targetPage}`,
+                  page: ((targetPage - 1) % 3) + 1,
+                  exclude: safeExcludeLabels.slice(0, 120),
                 },
               });
               if (moodPick.tracks) {
@@ -682,7 +679,29 @@ export function useHomeFeeds({
             } catch {}
           }
 
-          const candidateMix = fresh.length >= 8 ? fresh : excludeSectionDuplicates(pureMusic, otherSectionTracks);
+          let candidateMix = fresh;
+          if (candidateMix.length < 8) {
+            const recentPlayedIds = new Set<string>();
+            for (const h of history) {
+              if (h?.id) recentPlayedIds.add(h.id);
+            }
+            const relaxedSessionHistory = filterFeedCandidates(
+              excludeSectionDuplicates(pureMusic, otherSectionTracks),
+              {
+                likedIds,
+                downloadedIds,
+                dislikedIds,
+                recentlyPlayedIds: recentPlayedIds,
+                currentTrackId: currentRef.current?.id ?? null,
+                liked: likes,
+                downloaded: downloadedTracks,
+                disliked: dislikes,
+                recentlyPlayed: history,
+                current: currentRef.current ?? null,
+              },
+            );
+            candidateMix = dedupeTracks([...fresh, ...relaxedSessionHistory]);
+          }
           const viablePool = dedupeTracks(candidateMix.length > 0 ? candidateMix : pureMusic);
 
           const sessionCtx = getSessionContext();
@@ -706,6 +725,8 @@ export function useHomeFeeds({
               : diversified;
           const cleanMix = excludeSectionDuplicates(dedupeTracks(finalOrdered), otherSectionTracks);
           if (cleanMix.length > 0) {
+            const prevIdSet = new Set(prevDailyMixIds);
+            const hasNewTrack = cleanMix.some((t) => !prevIdSet.has(t.id));
             tagTrackSource(cleanMix, "daily-mix");
             dailyMixTracksRef.current = cleanMix;
             setDailyMixTracks(cleanMix);
@@ -714,8 +735,14 @@ export function useHomeFeeds({
             recordSeenTrackIdentities(cleanMix);
             if (isExplicitRefresh) {
               setDailyMixDirty(false);
+              if (prevDailyMixIds.length > 0 && !hasNewTrack) {
+                showToast("No newer Daily Mix tracks right now — tap a song heart to widen your mix.", 3000);
+              }
             }
             return cleanMix;
+          }
+          if (isExplicitRefresh) {
+            showToast("Couldn't find fresher Daily Mix picks right now.", 3000);
           }
           return dailyMixTracksRef.current;
         }
@@ -743,6 +770,11 @@ export function useHomeFeeds({
       applyFeedFilters,
       markFeedDisplayed,
       isDeviceOffline,
+      likedIds,
+      downloadedIds,
+      dislikedIds,
+      currentRef,
+      showToast,
     ],
   );
 

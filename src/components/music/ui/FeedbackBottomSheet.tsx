@@ -107,7 +107,7 @@ export function FeedbackBottomSheet({
         role="dialog"
         aria-modal="true"
         aria-label="App feedback"
-        className="relative w-full max-w-lg rounded-t-[32px] border-t border-[#E9DDFD] dark:border-purple-800/40 bg-white dark:bg-[#160F29] text-[#1A1033] dark:text-white p-5 sm:p-6 shadow-[0_-12px_40px_rgba(124,58,237,0.14)] z-10 max-h-[90vh] overflow-y-auto animate-slide-up"
+        className="relative w-full max-w-lg rounded-t-[32px] border-t border-[#E9DDFD] bg-white text-[#1A1033] p-5 sm:p-6 shadow-[0_-12px_40px_rgba(124,58,237,0.14)] z-10 max-h-[90vh] overflow-y-auto animate-slide-up"
       >
         {/* Swipe drag handle */}
         <div className="flex justify-center -mt-1 mb-3">
@@ -117,7 +117,7 @@ export function FeedbackBottomSheet({
         {submitted ? (
           /* Thank You State */
           <div className="py-8 flex flex-col items-center text-center space-y-3">
-            <div className="h-12 w-12 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+            <div className="h-12 w-12 rounded-full bg-emerald-500/15 text-emerald-600 flex items-center justify-center">
               <Check className="h-6 w-6 stroke-[2.5]" />
             </div>
             <h3 className="text-lg font-bold">Thank you for your feedback!</h3>
@@ -133,10 +133,10 @@ export function FeedbackBottomSheet({
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>{manualMode ? "Share Your Feedback" : "First Experience Feedback"}</span>
               </div>
-              <h2 className="text-lg sm:text-xl font-bold tracking-tight text-[#1A1033] dark:text-white">
+              <h2 className="text-lg sm:text-xl font-bold tracking-tight text-[#1A1033]">
                 {manualMode ? "How's MelodyMap treating you?" : "Before you go..."}
               </h2>
-              <p className="text-xs text-[#716A80] dark:text-[#A69ABD]">
+              <p className="text-xs text-[#716A80]">
                 {manualMode
                   ? "Tell us what you love or what we should improve next."
                   : "How was your first experience with MelodyMap?"}
@@ -159,7 +159,7 @@ export function FeedbackBottomSheet({
                       "flex flex-col items-center gap-1 p-2 sm:p-2.5 rounded-2xl transition-all cursor-pointer",
                       isSelected
                         ? "bg-primary/15 border-2 border-primary scale-105 shadow-sm"
-                        : "bg-[#F8F5FF] dark:bg-[#1E1438] border border-[#E9DDFD] dark:border-purple-800/30 hover:border-primary/40 active:scale-95"
+                        : "bg-[#F8F5FF] border border-[#E9DDFD] hover:border-primary/40 active:scale-95"
                     )}
                   >
                     <span className="text-2xl sm:text-3xl select-none" role="img" aria-label={r.label}>
@@ -181,7 +181,7 @@ export function FeedbackBottomSheet({
             {/* Optional Aspect Chips when a rating is selected */}
             {rating !== null && (
               <div className="space-y-3 pt-1 animate-fade-in">
-                <p className="text-xs font-semibold text-[#1A1033] dark:text-white">
+                <p className="text-xs font-semibold text-[#1A1033]">
                   What caught your attention? (Optional)
                 </p>
                 <div className="flex flex-wrap gap-1.5">
@@ -196,7 +196,7 @@ export function FeedbackBottomSheet({
                           "px-3 py-1.5 rounded-full text-xs font-medium transition-all cursor-pointer",
                           isSelected
                             ? "bg-primary text-white shadow-xs"
-                            : "bg-[#F8F5FF] dark:bg-[#1E1438] border border-[#E9DDFD] dark:border-purple-800/30 text-muted-foreground hover:text-foreground"
+                            : "bg-[#F8F5FF] border border-[#E9DDFD] text-muted-foreground hover:text-foreground"
                         )}
                       >
                         {cat}
@@ -211,7 +211,7 @@ export function FeedbackBottomSheet({
                   onChange={(e) => setComment(e.target.value)}
                   placeholder="Tell us anything that could make MelodyMap better... (Optional)"
                   rows={2}
-                  className="w-full rounded-2xl bg-[#F8F5FF] dark:bg-[#1E1438] border border-[#E9DDFD] dark:border-purple-800/40 p-3 text-xs placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40 resize-none"
+                  className="w-full rounded-2xl bg-[#F8F5FF] border border-[#E9DDFD] p-3 text-xs placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40 resize-none"
                 />
               </div>
             )}
@@ -240,7 +240,7 @@ export function FeedbackBottomSheet({
                   <button
                     type="button"
                     onClick={handleSkipAndExit}
-                    className="text-xs font-semibold text-[#716A80] dark:text-[#A69ABD] hover:text-[#1A1033] dark:hover:text-white py-2 px-3 rounded-full hover:bg-muted/50 transition-colors cursor-pointer"
+                    className="text-xs font-semibold text-[#716A80] hover:text-[#1A1033] py-2 px-3 rounded-full hover:bg-muted/50 transition-colors cursor-pointer"
                   >
                     Skip & Exit
                   </button>

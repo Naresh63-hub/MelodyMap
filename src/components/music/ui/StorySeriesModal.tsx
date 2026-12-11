@@ -39,12 +39,12 @@ export function StorySeriesModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/70 backdrop-blur-md animate-in fade-in duration-200">
       <div
-        className="relative w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl bg-white dark:bg-[#150F22] border border-[#E5DDF5] dark:border-white/10 shadow-2xl overflow-hidden"
+        className="relative w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl bg-white border border-[#E5DDF5] shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Ambient Glow Backdrop */}
         <div
-          className="absolute inset-0 h-48 opacity-25 dark:opacity-35 pointer-events-none blur-2xl"
+          className="absolute inset-0 h-48 opacity-25 pointer-events-none blur-2xl"
           style={{
             backgroundImage: `url(${series.coverUrl})`,
             backgroundSize: "cover",
@@ -53,7 +53,7 @@ export function StorySeriesModal({
         />
 
         {/* Header Bar */}
-        <div className="relative z-10 flex items-center justify-between p-4 sm:p-5 border-b border-[#E5DDF5] dark:border-white/10">
+        <div className="relative z-10 flex items-center justify-between p-4 sm:p-5 border-b border-[#E5DDF5]">
           <div className="flex items-center gap-2">
             <span className="flex items-center justify-center h-8 w-8 rounded-full bg-[#8B5CF6]/15 text-[#8B5CF6]">
               <BookOpen className="h-4 w-4" />
@@ -62,7 +62,7 @@ export function StorySeriesModal({
               <span className="text-xs font-semibold uppercase tracking-wider text-[#8B5CF6]">
                 {series.category.toUpperCase()}
               </span>
-              <span className="text-xs text-[#746A85] dark:text-muted-foreground ml-2">
+              <span className="text-xs text-[#746A85] ml-2">
                 • {series.totalChapters} Chapters
               </span>
             </div>
@@ -71,7 +71,7 @@ export function StorySeriesModal({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="p-1.5 rounded-full text-[#746A85] dark:text-muted-foreground hover:bg-[#F1EBFF] dark:hover:bg-white/10 hover:text-[#211536] dark:hover:text-white transition-colors cursor-pointer"
+            className="p-1.5 rounded-full text-[#746A85] hover:bg-[#F1EBFF] hover:text-[#211536] transition-colors cursor-pointer"
           >
             <X className="h-5 w-5" />
           </button>
@@ -81,7 +81,7 @@ export function StorySeriesModal({
         <div className="relative z-10 flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
           {/* Hero Series Card */}
           <div className="flex flex-col sm:flex-row gap-5 items-start">
-            <div className="relative w-36 h-48 sm:w-44 sm:h-56 shrink-0 rounded-xl overflow-hidden shadow-lg border border-black/10 dark:border-white/10">
+            <div className="relative w-36 h-48 sm:w-44 sm:h-56 shrink-0 rounded-xl overflow-hidden shadow-lg border border-black/10">
               <img
                 src={series.coverUrl}
                 alt={series.title}
@@ -95,15 +95,15 @@ export function StorySeriesModal({
             </div>
 
             <div className="flex-1 space-y-2.5">
-              <h2 className="text-xl sm:text-2xl font-bold text-[#211536] dark:text-white leading-tight">
+              <h2 className="text-xl sm:text-2xl font-bold text-[#211536] leading-tight">
                 {series.title}
               </h2>
-              <p className="text-sm font-medium text-[#8B5CF6] dark:text-[#A78BFA] flex items-center gap-1.5">
+              <p className="text-sm font-medium text-[#8B5CF6] flex items-center gap-1.5">
                 <Volume2 className="h-4 w-4 shrink-0" />
                 <span>Narrated by {series.narrator}</span>
               </p>
 
-              <div className="flex items-center gap-3 pt-0.5 text-xs text-[#746A85] dark:text-muted-foreground">
+              <div className="flex items-center gap-3 pt-0.5 text-xs text-[#746A85]">
                 <span className="flex items-center gap-1 font-semibold text-amber-500">
                   <Star className="h-3.5 w-3.5 fill-amber-500" />
                   {series.rating.toFixed(2)}
@@ -114,7 +114,7 @@ export function StorySeriesModal({
                 <span>Studio Audio Drama</span>
               </div>
 
-              <p className="text-xs sm:text-sm text-[#746A85] dark:text-[#A69ABD] line-clamp-3 leading-relaxed pt-1">
+              <p className="text-xs sm:text-sm text-[#746A85] line-clamp-3 leading-relaxed pt-1">
                 {series.description}
               </p>
 
@@ -134,10 +134,10 @@ export function StorySeriesModal({
           {/* Chapters List */}
           <div className="space-y-3 pt-2">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold uppercase tracking-wider text-[#211536] dark:text-white">
+              <h3 className="text-sm font-bold uppercase tracking-wider text-[#211536]">
                 Chapters & Episodes
               </h3>
-              <span className="text-xs text-[#746A85] dark:text-muted-foreground">
+              <span className="text-xs text-[#746A85]">
                 Select any chapter to listen
               </span>
             </div>
@@ -162,8 +162,8 @@ export function StorySeriesModal({
                     }}
                     className={`relative group flex items-center justify-between p-3 sm:p-3.5 rounded-xl border transition-all cursor-pointer overflow-hidden ${
                       isCurrent
-                        ? "bg-[#F1EBFF] dark:bg-[#8B5CF6]/20 border-[#8B5CF6] shadow-sm"
-                        : "bg-white/50 dark:bg-white/[0.03] border-[#E5DDF5] dark:border-white/5 hover:bg-[#F1EBFF]/60 dark:hover:bg-white/[0.07] hover:border-[#8B5CF6]/40"
+                        ? "bg-[#F1EBFF] border-[#8B5CF6] shadow-sm"
+                        : "bg-white/50 border-[#E5DDF5] hover:bg-[#F1EBFF]/60 hover:border-[#8B5CF6]/40"
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0 pr-3">
@@ -173,7 +173,7 @@ export function StorySeriesModal({
                         className={`flex items-center justify-center h-9 w-9 rounded-full shrink-0 transition-all ${
                           isCurrent
                             ? "bg-[#8B5CF6] text-white shadow-md shadow-[#8B5CF6]/40"
-                            : "bg-[#F1EBFF] dark:bg-white/10 text-[#8B5CF6] dark:text-white group-hover:scale-105 group-hover:bg-[#8B5CF6] group-hover:text-white"
+                            : "bg-[#F1EBFF] text-[#8B5CF6] group-hover:scale-105 group-hover:bg-[#8B5CF6] group-hover:text-white"
                         }`}
                       >
                         {isCurrentPlaying ? (
@@ -188,19 +188,19 @@ export function StorySeriesModal({
                           <span className="text-[11px] font-bold text-[#8B5CF6] shrink-0">
                             #{chapter.chapterNumber}
                           </span>
-                          <h4 className="text-xs sm:text-sm font-semibold text-[#211536] dark:text-white truncate">
+                          <h4 className="text-xs sm:text-sm font-semibold text-[#211536] truncate">
                             {chapter.title}
                           </h4>
                         </div>
                         {chapter.synopsis && (
-                          <p className="text-[11px] text-[#746A85] dark:text-[#A69ABD] truncate mt-0.5">
+                          <p className="text-[11px] text-[#746A85] truncate mt-0.5">
                             {chapter.synopsis}
                           </p>
                         )}
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0 text-xs font-mono text-[#746A85] dark:text-muted-foreground">
+                    <div className="flex items-center gap-2 shrink-0 text-xs font-mono text-[#746A85]">
                       {hasBookmark && (
                         <Bookmark className="h-3.5 w-3.5 text-amber-500 fill-amber-500" />
                       )}
@@ -214,7 +214,7 @@ export function StorySeriesModal({
                     </div>
 
                     {hasProg && progPercent > 0 && (
-                      <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-black/5 dark:bg-white/5">
+                      <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-black/5">
                         <div
                           className="h-full bg-[#8B5CF6]"
                           style={{ width: `${progPercent}%` }}

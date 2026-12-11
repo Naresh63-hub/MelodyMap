@@ -34,7 +34,7 @@ export const MusicWaveBanner = memo(function MusicWaveBanner({
         <svg
           viewBox="0 0 1440 180"
           preserveAspectRatio="none"
-          className="h-full w-full opacity-60 dark:opacity-40 transition-opacity duration-300"
+          className="h-full w-full opacity-60 transition-opacity duration-300"
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
         >
@@ -96,7 +96,7 @@ export const MusicWaveBanner = memo(function MusicWaveBanner({
         <svg
           viewBox="0 0 1200 160"
           preserveAspectRatio="none"
-          className="h-full w-full opacity-35 dark:opacity-25"
+          className="h-full w-full opacity-35"
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
         >
@@ -133,7 +133,7 @@ export const MusicWaveBanner = memo(function MusicWaveBanner({
       <svg
         viewBox="0 0 1440 220"
         preserveAspectRatio="none"
-        className="h-full w-full opacity-40 dark:opacity-35 transition-opacity duration-300"
+        className="h-full w-full opacity-40 transition-opacity duration-300"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
       >

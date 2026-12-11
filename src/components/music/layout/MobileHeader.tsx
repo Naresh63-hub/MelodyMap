@@ -66,7 +66,7 @@ export function MobileHeader({
   };
 
   return (
-    <header className="sticky top-0 z-20 relative flex items-center justify-between px-4 pb-3 header-safe-top bg-background/70 dark:bg-background/60 backdrop-blur-md border-b border-hair-strong overflow-hidden">
+    <header className="sticky top-0 z-20 relative flex items-center justify-between px-4 pb-3 header-safe-top bg-background/70 backdrop-blur-md border-b border-hair-strong overflow-hidden">
       <MusicWaveBanner />
       <div className="flex items-center gap-2.5 min-w-0 z-10">
         {onOpenMenu && (

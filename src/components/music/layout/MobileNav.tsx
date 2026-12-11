@@ -29,7 +29,7 @@ export function MobileNav({ activeTab, onNavigate, hasTrack: _hasTrack }: Props)
       }}
     >
       <nav
-        className="relative flex items-center justify-around w-full max-w-lg h-14 rounded-2xl border border-purple-300/40 dark:border-purple-500/30 bg-surface/85 dark:bg-[#120a1f]/85 backdrop-blur-xl shadow-xl shadow-purple-900/10 dark:shadow-black/50 px-1 pointer-events-auto overflow-hidden select-none"
+        className="relative flex items-center justify-around w-full max-w-lg h-14 rounded-2xl border border-purple-300/40 bg-surface/85 backdrop-blur-xl shadow-xl shadow-purple-900/10 px-1 pointer-events-auto overflow-hidden select-none"
         aria-label="Mobile navigation"
       >
         {/* Sliding Purple Glow Indicator Capsule */}
@@ -68,7 +68,7 @@ export function MobileNav({ activeTab, onNavigate, hasTrack: _hasTrack }: Props)
               <span
                 className={cn(
                   "truncate max-w-[64px] text-[10px] leading-tight",
-                  active ? "font-bold text-primary dark:text-white" : "text-muted-foreground",
+                  active ? "font-bold text-primary" : "text-muted-foreground",
                 )}
               >
                 {label}

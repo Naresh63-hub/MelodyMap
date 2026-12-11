@@ -217,7 +217,7 @@ export function MobileDrawer({
                       className={cn(
                         "flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-xs font-medium transition-all text-left",
                         active
-                          ? "bg-primary/15 border border-primary/30 text-primary dark:text-white font-medium"
+                          ? "bg-primary/15 border border-primary/30 text-primary font-medium"
                           : "text-muted-foreground hover:bg-chip hover:text-foreground"
                       )}
                     >

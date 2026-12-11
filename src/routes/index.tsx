@@ -3162,7 +3162,7 @@ function savePodcastResumePosition(trackId: string, pos: number) {
                       <div className="flex flex-wrap items-center justify-between gap-4">
                         <div>
                           <div className="flex items-center gap-2 mb-1">
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-purple-500/15 text-purple-600 dark:text-purple-300 border border-purple-500/25">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-purple-500/15 text-purple-600 border border-purple-500/25">
                               <Music2 className="h-3 w-3" />
                               Melody Music
                             </span>
@@ -3295,7 +3295,7 @@ function savePodcastResumePosition(trackId: string, pos: number) {
                 <div className="flex items-center justify-between pb-1">
                   <div>
                     <div className="flex items-center gap-2 mb-1">
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-purple-500/15 text-purple-600 dark:text-purple-300 border border-purple-500/25">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-purple-500/15 text-purple-600 border border-purple-500/25">
                         <Compass className="h-3 w-3" />
                         Melody Music
                       </span>

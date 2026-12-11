@@ -1,120 +1,69 @@
 import { useState, useEffect, useCallback } from "react";
 import { safeStorage } from "./safe-storage";
 
-export type Theme = "dark" | "light" | "auto";
+export type Theme = "light";
 
 export const THEME_KEY = "melodymap-theme";
 
-export const THEME_COLOR_DARK = "#0b0813"; // Theme A: Midnight Music (Dark)
-export const THEME_COLOR_LIGHT = "#FAF9FF"; // Theme B: Purple Dream (Light)
+export const THEME_COLOR_LIGHT = "#FAF9FF"; // Purple Dream (Light)
 
 const listeners = new Set<() => void>();
 export let themeWriteSeq = 0;
 
-let mediaQueryListenerAttached = false;
-let mediaQueryList: MediaQueryList | null = null;
-
-function handleSystemThemeChange() {
-  if (getStoredTheme() === "auto") {
-    applyTheme("auto");
-    listeners.forEach((l) => l());
-  }
-}
-
-/** Check if system prefers dark mode */
-export function getSystemPrefersDark(): boolean {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
-    return true; // Default to dark (Midnight Music)
-  }
-  try {
-    return window.matchMedia("(prefers-color-scheme: dark)").matches;
-  } catch {
-    return true;
-  }
-}
-
-/** Read stored theme choice from safeStorage ('dark' | 'light' | 'auto') */
+/** Clear any legacy stored dark/auto choice and always return 'light'. */
 export function getStoredTheme(): Theme {
   try {
     const val = safeStorage.getItem(THEME_KEY);
-    if (val === "light" || val === "dark" || val === "auto") {
-      return val;
+    if (val && val !== "light") {
+      safeStorage.setItem(THEME_KEY, "light");
     }
   } catch {}
-  return "dark"; // Default to Midnight Music (Theme A)
+  return "light";
 }
 
-/** Resolve given theme mode to concrete 'dark' or 'light' */
-export function resolveTheme(mode?: Theme | string): "dark" | "light" {
-  const chosen = (mode || getStoredTheme()) as Theme;
-  if (chosen === "light") return "light";
-  if (chosen === "dark") return "dark";
-  // 'auto'
-  return getSystemPrefersDark() ? "dark" : "light";
+/** Always resolve to the Purple Dream light theme. */
+export function resolveTheme(_mode?: Theme | string): "light" {
+  return "light";
 }
 
-/** Apply the resolved theme to <html> and native chrome hints */
-export function applyTheme(mode?: Theme | string): void {
+/** Apply light theme tokens to <html> and native Android chrome hints. */
+export function applyTheme(_mode?: Theme | string): void {
   if (typeof document === "undefined") return;
 
-  const targetMode = (mode || getStoredTheme()) as Theme;
-  const resolved = resolveTheme(targetMode);
-
   const root = document.documentElement;
-  if (resolved === "light") {
-    root.classList.remove("dark");
-    root.classList.add("light");
-    root.style.colorScheme = "light";
-  } else {
-    root.classList.remove("light");
-    root.classList.add("dark");
-    root.style.colorScheme = "dark";
-  }
+  root.classList.remove("dark");
+  root.classList.add("light");
+  root.style.colorScheme = "light";
 
-  // Update <meta name="theme-color">
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   if (meta) {
-    meta.content = resolved === "light" ? THEME_COLOR_LIGHT : THEME_COLOR_DARK;
+    meta.content = THEME_COLOR_LIGHT;
   }
 
-  // Synchronize native Android status bar icons
-  // isLight = true: dark status bar icons on light status bar
-  // isLight = false: white status bar icons on dark status bar
   if (typeof window !== "undefined") {
-    const androidTheme = (window as unknown as { AndroidTheme?: { setStatusBarTheme?: (isLight: boolean) => void } }).AndroidTheme;
+    const androidTheme = (
+      window as unknown as { AndroidTheme?: { setStatusBarTheme?: (isLight: boolean) => void } }
+    ).AndroidTheme;
     if (androidTheme?.setStatusBarTheme) {
       try {
-        androidTheme.setStatusBarTheme(resolved === "light");
-      } catch {}
-    }
-
-    // Attach system listener if not already attached
-    if (!mediaQueryListenerAttached && typeof window.matchMedia === "function") {
-      try {
-        mediaQueryList = window.matchMedia("(prefers-color-scheme: dark)");
-        if (typeof mediaQueryList.addEventListener === "function") {
-          mediaQueryList.addEventListener("change", handleSystemThemeChange);
-        } else if (typeof (mediaQueryList as unknown as { addListener?: (fn: () => void) => void }).addListener === "function") {
-          (mediaQueryList as unknown as { addListener: (fn: () => void) => void }).addListener(handleSystemThemeChange);
-        }
-        mediaQueryListenerAttached = true;
+        androidTheme.setStatusBarTheme(true);
       } catch {}
     }
   }
 }
 
-/** Persist user's theme mode and apply immediately */
-export function setStoredTheme(mode: Theme): void {
+/** Persist light theme and synchronize document state. */
+export function setStoredTheme(_mode: Theme | string = "light"): void {
   try {
-    safeStorage.setItem(THEME_KEY, mode);
+    safeStorage.setItem(THEME_KEY, "light");
   } catch {}
   themeWriteSeq++;
-  applyTheme(mode);
+  applyTheme("light");
   listeners.forEach((l) => l());
 }
 
-/** Permanent / explicit theme mode handler */
-export function setThemeMode(mode: Theme): void {
+/** Light-only theme mode setter. */
+export function setThemeMode(mode: Theme | string = "light"): void {
   setStoredTheme(mode);
 }
 
@@ -124,25 +73,20 @@ export function subscribeTheme(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** React hook for theme reading and toggling */
+/** React hook for theme state (light-only). */
 export function useTheme(): {
   theme: Theme;
-  resolvedTheme: "dark" | "light";
-  setTheme: (mode: Theme) => void;
+  resolvedTheme: "light";
+  setTheme: (mode?: Theme | string) => void;
 } {
-  const [theme, setLocalTheme] = useState<Theme>(getStoredTheme);
-  const [resolvedTheme, setResolvedTheme] = useState<"dark" | "light">(() => resolveTheme(getStoredTheme()));
+  const [theme] = useState<Theme>(getStoredTheme);
+  const resolvedTheme = "light" as const;
 
   useEffect(() => {
-    const update = () => {
-      const current = getStoredTheme();
-      setLocalTheme(current);
-      setResolvedTheme(resolveTheme(current));
-    };
-    return subscribeTheme(update);
+    applyTheme();
   }, []);
 
-  const setTheme = useCallback((mode: Theme) => {
+  const setTheme = useCallback((mode: Theme | string = "light") => {
     setStoredTheme(mode);
   }, []);
 

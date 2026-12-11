@@ -86,8 +86,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         name: "viewport",
         content: "width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover",
       },
-      { name: "theme-color", content: "#10091f" },
-      { name: "color-scheme", content: "dark" },
+      { name: "theme-color", content: "#FAF9FF" },
+      { name: "color-scheme", content: "light" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-status-bar-style", content: "default" },
       { name: "apple-mobile-web-app-title", content: "MelodyMap" },
@@ -138,7 +138,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootShell({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className="dark" style={{ colorScheme: "dark" }}>
+    <html lang="en" className="light" style={{ colorScheme: "light" }}>
       <head>
         <HeadContent />
         <link
@@ -155,27 +155,17 @@ function RootShell({ children }: { children: ReactNode }) {
             href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=Inter:wght@300;400;500;600&display=swap"
           />
         </noscript>
-        {/* Synchronize theme mode (Dark / Light / Auto) before first paint to prevent FOUC */}
+        {/* Force Purple Dream (Light) theme and sync native status bar before first paint */}
         <script
           dangerouslySetInnerHTML={{
             __html:
               '(function(){try{' +
-              'var t=localStorage.getItem("melodymap-theme")||"dark";' +
-              'var r=t;' +
-              'if(t==="auto"){r=(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches)?"dark":"light";}' +
-              'if(r==="light"){' +
+              'try{if(localStorage.getItem("melodymap-theme")!=="light"){localStorage.setItem("melodymap-theme","light");}}catch(e){}' +
               'document.documentElement.classList.remove("dark");' +
               'document.documentElement.classList.add("light");' +
               'document.documentElement.style.colorScheme="light";' +
               'var mt=document.querySelector(\'meta[name="theme-color"]\');if(mt)mt.content="#FAF9FF";' +
               'if(window.AndroidTheme&&window.AndroidTheme.setStatusBarTheme){window.AndroidTheme.setStatusBarTheme(true);}' +
-              '}else{' +
-              'document.documentElement.classList.remove("light");' +
-              'document.documentElement.classList.add("dark");' +
-              'document.documentElement.style.colorScheme="dark";' +
-              'var mt=document.querySelector(\'meta[name="theme-color"]\');if(mt)mt.content="#0b0813";' +
-              'if(window.AndroidTheme&&window.AndroidTheme.setStatusBarTheme){window.AndroidTheme.setStatusBarTheme(false);}' +
-              '}' +
               '}catch(e){}})();',
           }}
         />

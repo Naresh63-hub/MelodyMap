@@ -61,15 +61,16 @@ describe("SettingsModal & Profile mobile-native layout verification", () => {
     expect(settingsModalSource).toContain("bg-primary/15 text-primary border border-primary/30");
   });
 
-  it("Profile card, display name input, and theme swatches do not overflow on mobile", () => {
+  it("Profile card and display name input do not overflow on mobile and dark theme picker is removed", () => {
     // Display name input uses min-w-0 flex-1 to prevent flex shrink blowout
     expect(settingsModalSource).toContain("flex-1 min-w-0");
     // Avatar presets use responsive grid (3 columns on mobile, 6 on desktop)
     expect(settingsModalSource).toContain("grid-cols-3 sm:grid-cols-6");
     // Crossfade preset buttons use responsive grid (2 columns on mobile, 4 on desktop)
     expect(settingsModalSource).toContain("grid-cols-2 sm:grid-cols-4");
-    // Theme options stack on mobile (1 column on mobile, 3 on desktop)
-    expect(settingsModalSource).toContain("grid-cols-1 sm:grid-cols-3");
+    // Dark/Light theme switcher card has been removed in light-only mode
+    expect(settingsModalSource).not.toContain("Theme & Appearance");
+    expect(settingsModalSource).not.toContain("Midnight Music (Dark)");
   });
 
   it("ProfilePanel uses mobile-friendly container padding and touch targets", () => {

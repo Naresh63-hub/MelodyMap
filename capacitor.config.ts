@@ -12,7 +12,7 @@ const config: CapacitorConfig = {
   },
   android: {
     allowMixedContent: isDev,
-    backgroundColor: '#10091f',
+    backgroundColor: '#FAF9FF',
     // Strictly disable browser zoom gestures to guarantee a 100% native app experience
     zoomEnabled: false,
     // NOTE: `android.adjustMarginsForEdgeToEdge` is not a Capacitor option —
@@ -39,8 +39,8 @@ const config: CapacitorConfig = {
       // The document already declares `viewport-fit=cover`; declaring it here
       // too removes the startup layout jump while Capacitor detects the tag.
       initialViewportFitValueHint: 'cover',
-      // Deep Violet Atmospheric UI -> light system-bar icons (clock, battery, wifi).
-      style: 'DARK',
+      // Purple Dream (Light) UI -> dark system-bar icons (clock, battery, wifi).
+      style: 'LIGHT',
     },
   },
 };
