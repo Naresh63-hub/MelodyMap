@@ -79,4 +79,24 @@ describe("resolveStreamUrlWithMeta saavn safety", () => {
       globalThis.fetch = originalFetch;
     }
   });
+
+  it("resolves audius track IDs within Audius discovery nodes without crossing providers", async () => {
+    const { resolveStreamUrlWithMeta } = await import("./stream.server");
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: Parameters<typeof fetch>[0]) => {
+      const u = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
+      if (u.includes("audius.co/v1/tracks/track123/stream")) {
+        return new Response(new Uint8Array([1, 2, 3, 4]), { status: 206 });
+      }
+      throw new Error(`Unexpected upstream call: ${u}`);
+    }) as typeof fetch;
+
+    try {
+      const res = await resolveStreamUrlWithMeta("audius:track123", "high");
+      expect(res?.source).toBe("audius");
+      expect(res?.url).toContain("audius.co/v1/tracks/track123/stream");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });

@@ -5,8 +5,8 @@
  */
 
 import { createLruCache } from "./lru-cache";
-import { searchAudius } from "./providers/audius";
-import { searchJamendo } from "./providers/jamendo";
+import { getAudiusStreamUrlsById, searchAudius } from "./providers/audius";
+import { resolveJamendoById, searchJamendo } from "./providers/jamendo";
 import { resolveSaavnByMeta, resolveSaavnById } from "./providers/saavn";
 
 // Prioritize IPv4 DNS lookups in Node.js to avoid 10s connect timeouts on unroutable IPv6 addresses
@@ -257,8 +257,34 @@ export async function resolveWithInnerTubePlayer(
     return null;
   }
 
-  // Explicit Audius or Jamendo tracks should not cross-match across unrelated providers
-  if (videoId.startsWith("audius:") || videoId.startsWith("jamendo:")) {
+  // Resolve explicit Audius IDs strictly within Audius discovery nodes (never cross-provider)
+  if (videoId.startsWith("audius:")) {
+    for (const streamUrl of getAudiusStreamUrlsById(videoId)) {
+      if (await probeStream(streamUrl)) {
+        return {
+          url: streamUrl,
+          mimeType: "audio/mpeg",
+          contentLength: null,
+          audioBitrate: 320000,
+          source: "audius",
+        };
+      }
+    }
+    return null;
+  }
+
+  // Resolve explicit Jamendo IDs strictly within Jamendo catalog (never cross-provider)
+  if (videoId.startsWith("jamendo:")) {
+    const jamendoUrl = await resolveJamendoById(videoId).catch(() => null);
+    if (jamendoUrl && (await probeStream(jamendoUrl))) {
+      return {
+        url: jamendoUrl,
+        mimeType: "audio/mpeg",
+        contentLength: null,
+        audioBitrate: 192000,
+        source: "jamendo",
+      };
+    }
     return null;
   }
 

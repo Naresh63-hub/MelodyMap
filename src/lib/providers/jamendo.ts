@@ -158,3 +158,26 @@ export async function getTrendingJamendo(
     return [];
   }
 }
+
+/** Resolve an authorized Jamendo stream URL directly by track ID. */
+export async function resolveJamendoById(trackId: string): Promise<string | null> {
+  const cleanId = trackId.replace(/^jamendo:/, "").trim();
+  if (!cleanId) return null;
+
+  const url = `${JAMENDO_API_BASE}/tracks/?client_id=${JAMENDO_CLIENT_ID}&format=jsonpretty&id=${encodeURIComponent(cleanId)}&audioformat=mp32`;
+  try {
+    const res = await fetch(url, {
+      headers: {
+        Accept: "application/json",
+        "User-Agent": "MelodyMap/1.0",
+      },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as JamendoResponse;
+    const audio = body.results?.[0]?.audio;
+    return audio && audio.startsWith("http") ? audio : null;
+  } catch {
+    return null;
+  }
+}

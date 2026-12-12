@@ -1258,18 +1258,50 @@ export function filterAndOrderSearchTracks<
     return filtered;
   }
 
+  const normalizeSearchField = (s: string | undefined) =>
+    (s || "")
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}\s]/gu, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  const queryTokens = normalizeSearchField(query)
+    .split(" ")
+    .filter((tok) => tok.length >= 2);
+
   return filtered
     .map((track, index) => {
       const titleLower = (track.title || "").trim().toLowerCase();
       const artistLower = (track.artist || "").toLowerCase();
       const albumLower = (track.album || "").toLowerCase();
+      const titleNorm = normalizeSearchField(track.title);
+      const artistNorm = normalizeSearchField(track.artist);
+      const albumNorm = normalizeSearchField(track.album);
+      const combinedTokens = new Set(
+        `${titleNorm} ${artistNorm} ${albumNorm}`.split(" ").filter(Boolean),
+      );
+      const titleTokensSet = new Set(titleNorm.split(" ").filter(Boolean));
+      const artistTokensSet = new Set(artistNorm.split(" ").filter(Boolean));
 
       let relevanceTier = 0;
       if (qLower && (titleLower === qLower || titleLower.startsWith(`${qLower} (`) || titleLower.startsWith(`${qLower} -`))) {
         relevanceTier = 2;
       } else if (
+        queryTokens.length >= 2 &&
+        queryTokens.every((t) => combinedTokens.has(t)) &&
+        queryTokens.some((t) => titleTokensSet.has(t)) &&
+        queryTokens.some((t) => artistTokensSet.has(t))
+      ) {
+        relevanceTier = 2;
+      } else if (
         qLower &&
         (titleLower.includes(qLower) || albumLower.includes(qLower) || artistLower.includes(qLower))
+      ) {
+        relevanceTier = 1;
+      } else if (
+        queryTokens.length >= 2 &&
+        queryTokens.filter((t) => combinedTokens.has(t)).length >= Math.ceil(queryTokens.length * 0.7)
       ) {
         relevanceTier = 1;
       }

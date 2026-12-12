@@ -185,3 +185,13 @@ export async function getTrendingAudius(
 
   return [];
 }
+
+
+/** Resolve candidate direct Audius stream URLs across discovery nodes for a track ID. */
+export function getAudiusStreamUrlsById(trackId: string): string[] {
+  const cleanId = trackId.replace(/^audius:/, "").trim();
+  if (!cleanId) return [];
+  return AUDIUS_DISCOVERY_NODES.map(
+    (node) => `${node}/tracks/${encodeURIComponent(cleanId)}/stream?app_name=${APP_NAME}`,
+  );
+}

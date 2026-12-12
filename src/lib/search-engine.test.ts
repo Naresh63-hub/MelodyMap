@@ -2,8 +2,9 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { isOriginalSong, isSearchTrackAcceptable } from "./track-filters";
 import { filterAndOrderSearchTracks } from "./library";
 import { dedupeTracks, extractTrackVersion } from "./track-dedup";
-import { searchHybrid, simplifySearchQuery } from "./music-hybrid.server";
+import { rankSearchTracks, searchHybrid, simplifySearchQuery } from "./music-hybrid.server";
 import * as saavnModule from "./providers/saavn";
+import * as deezerModule from "./providers/deezer";
 import * as multiSearchModule from "./providers/multi-search";
 
 describe("Search Engine Song Discovery Fixes", () => {
@@ -104,6 +105,21 @@ describe("Search Engine Song Discovery Fixes", () => {
 
       expect(ordered.map((t) => t.id)).toEqual(["saavn:te1", "saavn:te2", "saavn:hi1"]);
     });
+
+    it("keeps multi-word English 'song artist' hits above partial regional keyword matches even when user selects Indian languages", () => {
+      const raw = [
+        { id: "saavn:te-city", title: "City Lights", artist: "Telugu Singer", languageCode: "telugu" },
+        { id: "saavn:en-bl", title: "Blinding Lights", artist: "The Weeknd", languageCode: "english" },
+      ];
+
+      const ordered = filterAndOrderSearchTracks(raw, {
+        type: "songs",
+        query: "blinding lights weeknd",
+        languages: ["Telugu", "Hindi"],
+      });
+
+      expect(ordered.map((t) => t.id)).toEqual(["saavn:en-bl", "saavn:te-city"]);
+    });
   });
 
   describe("simplifySearchQuery & searchHybrid recovery + fallback", () => {
@@ -175,6 +191,84 @@ describe("Search Engine Song Discovery Fixes", () => {
 
       const res = await searchHybrid("Indie Song", 20);
       expect(res.tracks.map((t) => t.id)).toEqual(["audius:77"]);
+    });
+
+    it("ranks 'song artist' hits above covers and uses playCount as a bounded tie-breaker", () => {
+      const ranked = rankSearchTracks(
+        [
+          {
+            id: "saavn:cover", title: "Blinding Lights (Piano Cover)", artist: "Acoustic Covers",
+            duration: "3:15", thumbnail: "", playCount: 950,
+          },
+          {
+            id: "saavn:clone", title: "Blinding Lights", artist: "The Weeknd",
+            duration: "3:20", thumbnail: "", playCount: 400,
+          },
+          {
+            id: "saavn:official", title: "Blinding Lights", artist: "The Weeknd",
+            duration: "3:20", thumbnail: "", playCount: 25_000_000,
+          },
+        ],
+        "blinding lights weeknd",
+      );
+
+      expect(ranked.map((t) => t.id)).toEqual(["saavn:official", "saavn:clone", "saavn:cover"]);
+    });
+
+    it("uses Deezer canonical metadata to recover English hits when direct JioSaavn search only yields noise", async () => {
+      vi.spyOn(saavnModule, "searchSaavnCollections").mockResolvedValue([]);
+      vi.spyOn(saavnModule, "searchSaavn").mockImplementation(async (q) => {
+        if (q.toLowerCase().includes("blinding lights the weeknd")) {
+          return [
+            {
+              id: "saavn:bl-real", canonicalTrackId: "saavn:bl-real", title: "Blinding Lights", artist: "The Weeknd",
+              duration: "3:20", durationSeconds: 200, thumbnail: "", provider: "saavn", providerTrackId: "bl-real",
+              playCount: 40_000_000, playable: true,
+              playbackSource: { provider: "saavn", providerTrackId: "bl-real", url: "https://aac.saavncdn.com/bl_320.mp4", type: "full" },
+            },
+          ];
+        }
+        return [
+          {
+            id: "saavn:noise", canonicalTrackId: "saavn:noise", title: "Weekend Vibes", artist: "Some Artist",
+            duration: "3:10", durationSeconds: 190, thumbnail: "", provider: "saavn", providerTrackId: "noise", playable: true,
+          },
+        ];
+      });
+      vi.spyOn(deezerModule, "searchDeezerTracks").mockResolvedValue([
+        {
+          id: "deezer:899", canonicalTrackId: "deezer:899", title: "Blinding Lights", artist: "The Weeknd",
+          duration: "3:20", durationSeconds: 200, thumbnail: "", provider: "deezer", providerTrackId: "899", playable: false,
+        },
+      ]);
+
+      const res = await searchHybrid("blinding lites weeknd", 20);
+      expect(res.tracks[0]?.id).toBe("saavn:bl-real");
+    });
+
+    it("triggers Audius fallback when JioSaavn only returns weak partial matches", async () => {
+      vi.spyOn(saavnModule, "searchSaavnCollections").mockResolvedValue([]);
+      vi.spyOn(saavnModule, "searchSaavn").mockResolvedValue([
+        {
+          id: "saavn:unrelated", canonicalTrackId: "saavn:unrelated", title: "Midnight Rain India", artist: "Other",
+          duration: "3:00", durationSeconds: 180, thumbnail: "", provider: "saavn", providerTrackId: "unrelated", playable: true,
+        },
+      ]);
+      vi.spyOn(deezerModule, "searchDeezerTracks").mockResolvedValue([]);
+      vi.spyOn(multiSearchModule, "searchMultiProvider").mockResolvedValue({
+        tracks: [
+          {
+            id: "audius:en-1", canonicalTrackId: "audius:en-1", title: "Midnight Drive", artist: "Synthwave Kid",
+            duration: "3:45", durationSeconds: 225, thumbnail: "", provider: "audius", providerTrackId: "en-1", playable: true,
+            playbackSource: { provider: "audius", providerTrackId: "en-1", url: "https://discoveryprovider.audius.co/v1/tracks/en-1/stream", type: "full" },
+          },
+        ],
+        sourcesConsulted: ["saavn", "audius"],
+        totalRawCandidates: 1,
+      });
+
+      const res = await searchHybrid("Midnight Drive Synthwave Kid", 20);
+      expect(res.tracks[0]?.id).toBe("audius:en-1");
     });
   });
 });
