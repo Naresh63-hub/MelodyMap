@@ -221,6 +221,10 @@ describe("Offline-First Persistent Login & Offline Mode Suite", () => {
 
     it("verifies offline interaction stability: no Explore infinite loop, no reload on chunk error, and no skip cascade", () => {
       const rootSource = readFileSync(resolve(__dirname, "../routes/__root.tsx"), "utf-8");
+      const appModalsSource = readFileSync(
+        resolve(__dirname, "../components/music/layout/AppModals.tsx"),
+        "utf-8",
+      );
       const errorBoundarySource = readFileSync(
         resolve(__dirname, "../components/music/ErrorBoundary.tsx"),
         "utf-8",
@@ -234,10 +238,11 @@ describe("Offline-First Persistent Login & Offline Mode Suite", () => {
       expect(routesSource).toContain("exploreAutoAttemptedRef");
       expect(routesSource).toContain("if (!hydrated || isDeviceOffline()) return;");
 
-      // 2. Core playback/settings modals are statically imported (never crash offline on tap)
-      expect(routesSource).toContain('from "@/components/music/ui/FullScreenPlayer"');
-      expect(routesSource).toContain('from "@/components/music/ui/SongOptionsModal"');
-      expect(routesSource).toContain("function safeLazy");
+      // 2. Core playback/settings modals are statically imported via AppModals (never crash offline on tap)
+      expect(routesSource).toContain('from "@/components/music/layout/AppModals"');
+      expect(appModalsSource).toContain('from "@/components/music/ui/FullScreenPlayer"');
+      expect(appModalsSource).toContain('from "@/components/music/ui/SongOptionsModal"');
+      expect(appModalsSource).toContain("function safeLazy");
 
       // 3. Root vite:preloadError and ErrorBoundary never reload page while offline
       expect(rootSource).toContain("navigator.onLine === false");

@@ -1,16 +1,12 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Compass,
-  Download,
   Loader2,
   Menu,
-  Music2,
   RefreshCw,
   RotateCw,
   Search,
-  Sparkles,
   WifiOff,
   X,
 } from "lucide-react";
@@ -19,12 +15,14 @@ import { MobileNav } from "@/components/music/layout/MobileNav";
 import { MobileDrawer } from "@/components/music/layout/MobileDrawer";
 import { MiniPlayer } from "@/components/music/layout/MiniPlayer";
 import { MobileHeader } from "@/components/music/layout/MobileHeader";
+import { AppModals } from "@/components/music/layout/AppModals";
 import { MobileHomeSections } from "@/components/music/ui/MobileHomeSections";
 import { MoodCardsSection, type MoodItem } from "@/components/music/ui/MoodCardsSection";
 import { MoodDetailView } from "@/components/music/ui/MoodDetailView";
 import { MobileLibrary } from "@/components/music/ui/MobileLibrary";
 import { MobileQueue } from "@/components/music/ui/MobileQueue";
 import { LanguagesPanel } from "@/components/music/ui/LanguagesPanel";
+import { LibraryCollectionTab } from "@/components/music/ui/LibraryCollectionTab";
 import { SearchResults } from "@/components/music/ui/SearchResults";
 import { VoiceSearchButton } from "@/components/music/ui/VoiceSearchButton";
 import { saveRecentSearch } from "@/lib/search-history";
@@ -35,65 +33,33 @@ import { usePullToRefresh } from "@/hooks/use-pull-to-refresh";
 import { useQueueManager, type QueueFeedBridge } from "@/hooks/useQueueManager";
 import { useHomeFeeds } from "@/hooks/useHomeFeeds";
 import { useSearchController } from "@/hooks/useSearchController";
+import {
+  getPodcastResumePosition,
+  savePodcastResumePosition,
+  useOfflineDownloads,
+  type DownloadTasteBridge,
+} from "@/hooks/useOfflineDownloads";
+import { useNativePlaybackSync } from "@/hooks/useNativePlaybackSync";
 import { readHomeCache, safeUUID, writeHomeCache } from "@/lib/home-cache";
 import { sleepTimerService } from "@/lib/sleep-timer";
 import { App } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
-import { DownloadFloatingPill } from "@/components/music/ui/DownloadAnimation";
-import { FullScreenPlayer } from "@/components/music/ui/FullScreenPlayer";
-import { SongOptionsModal } from "@/components/music/ui/SongOptionsModal";
-import { SleepTimerModal } from "@/components/music/ui/SleepTimerModal";
-import { ShareModal } from "@/components/music/ui/ShareModal";
-import { ConfirmDeleteModal } from "@/components/music/ui/ConfirmDeleteModal";
-import { LyricsPanel } from "@/components/music/ui/LyricsPanel";
-import { EqualizerModal } from "@/components/music/ui/EqualizerModal";
-import { SettingsModal } from "@/components/music/ui/SettingsModal";
 import { FloatingMiniPlayer } from "@/components/music/ui/FloatingMiniPlayer";
-
-/**
- * Wraps optional online-oriented lazy chunks so an offline dynamic import failure
- * never triggers ErrorBoundary or a destructive window.location.reload().
- */
-function safeLazy<T extends ComponentType<any>>(loader: () => Promise<{ default: T }>) {
-  return lazy(() =>
-    loader().catch((err) => {
-      console.warn("[MelodyMap] Optional chunk unavailable offline:", err);
-      return { default: (() => null) as unknown as T };
-    }),
-  );
-}
-
-const KeyboardShortcutsModal = safeLazy(() =>
-  import("@/components/music/ui/KeyboardShortcutsModal").then((m) => ({ default: m.KeyboardShortcutsModal }))
-);
-const OnboardingModal = safeLazy(() =>
-  import("@/components/music/ui/OnboardingModal").then((m) => ({ default: m.OnboardingModal }))
-);
-const JamSessionModal = safeLazy(() =>
-  import("@/components/music/ui/JamSessionModal").then((m) => ({ default: m.JamSessionModal }))
-);
 import { MixesPanel, type MixId } from "@/components/music/MixesPanel";
 import { PlaylistsPanel } from "@/components/music/PlaylistsPanel";
 import { PodcastsPanel } from "@/components/music/ui/PodcastsPanel";
 import { StoriesSection } from "@/components/music/ui/StoriesSection";
 import { chapterToTrack, type StoryChapter, type StorySeries } from "@/lib/stories/story.types";
-import { AddToPlaylistModal } from "@/components/music/ui/AddToPlaylistModal";
 import { ExploreSections } from "@/components/music/ui/ExploreSections";
 import { episodeToTrack, type PodcastEpisode } from "@/lib/podcast.types";
-import { TrackList } from "@/components/music/TrackList";
 import { Button } from "@/components/ui/button";
-import { AuthModal } from "@/components/common/AuthModal";
-import { AccountSheet } from "@/components/common/AccountSheet";
-import { AppUpdateModal } from "@/components/music/ui/AppUpdateModal";
 import {
   checkForAppUpdate,
-  compareSemver,
   getCurrentAppVersion,
   type AppRelease,
   CURRENT_APP_VERSION,
   getDirectApkRelease,
 } from "@/lib/app-update";
-
 import { useAuth, hasStoredSession } from "@/lib/auth";
 import { useJamSession } from "@/lib/use-jam-session";
 import {
@@ -103,16 +69,10 @@ import {
   readPlayback,
   writePlayback,
   replayMix,
-  topArtists,
-  recentTasteArtists,
-  skippedLabels,
-  sequenceBrief,
   isPodcastTrack,
-  isOriginalSong,
   isOldEraTrack,
   isLanguageConsistent,
   parseDurationSeconds,
-  LANGUAGES,
   type Track,
 } from "@/lib/library";
 import {
@@ -129,71 +89,28 @@ import {
   freshVoices,
   generateMelodyDjQueue,
 } from "@/lib/music.functions";
-import { getRecentlySeenIdentities, recordSeenTrackIdentities } from "@/lib/explore-history";
-import {
-  countQuickFilterMatches,
-  filterTracksByQuickFilters,
-  findQuickFilter,
-  QUICK_FILTERS,
-  quickFilterRadioQueries,
-  toggleQuickFilter,
-} from "@/lib/mood-genre-filters";
 import { useAudioPlayer } from "@/lib/use-audio-player";
 import { useMediaSession } from "@/lib/use-media-session";
-import { listDownloads, removeDownload, saveDownload, hasDownload, type DownloadInfo } from "@/lib/offline";
-import { buildProxyDownloadUrl, fetchFullAudioBlob, isSaavnCdnUrl } from "@/lib/download-audio";
+import { hasDownload } from "@/lib/offline";
 import { cn } from "@/lib/utils";
 import {
+  dedupeTracks,
   trackExistsIn,
   areSameTrack,
-  dedupeTracks,
   cleanTrackDisplayMetadata,
   extractPrimaryArtist,
-  extractTrackMovieOrAlbum,
-  diversifyTrackList,
   isTrackLiked,
   type TrackLike,
 } from "@/lib/track-dedup";
+import { isOriginalSong, MAX_TRACK_DURATION_SECONDS } from "@/lib/track-filters";
 import { resolveRestorablePlayback, resolveRestoreStartSeconds } from "@/lib/playback-restore";
-import {
-  installMediaCommandHandler,
-  isNativeCallActive,
-  isNativePlaybackEnv,
-  notifyPlaybackPosition,
-  notifyPlaybackState,
-  notifyLikedState,
-  requestBatteryOptimizationExemption,
-} from "@/lib/native-playback";
-import { createNativeLikeGuard } from "@/lib/native-like";
-import {
-  excludeSectionDuplicates,
-  filterFeedCandidates,
-  hasPlayableDuration,
-  isFuzzySameSong,
-  MAX_TRACK_DURATION_SECONDS,
-  partitionAndRankRefreshedMix,
-  sameSong,
-} from "@/lib/feed-freshness";
-import {
-  contextEngine,
-  applyDiscoveryDistribution,
-  thompsonSamplingPolicy,
-  type SessionContext,
-} from "@/lib/context-engine";
+import { isNativeCallActive, notifyLikedState } from "@/lib/native-playback";
+import { hasPlayableDuration, isFuzzySameSong, sameSong } from "@/lib/feed-freshness";
+import { contextEngine, thompsonSamplingPolicy } from "@/lib/context-engine";
 import { telemetry, TrackProgressTracker } from "@/lib/telemetry";
 import { tagTrackSource, getTrackSource, formatPlaybackSource } from "@/lib/rec-source";
-import { initRecMetrics, recordLanguageFeatureStd, computeBatchLanguageStd } from "@/lib/rec-metrics";
-import { sortByScoreWithMovieTieBreaker } from "@/lib/bandit-policy";
-import { extractTasteArtists, interleaveTasteTracks } from "@/lib/autodj-taste-mix";
-import { explainPick } from "@/lib/rec-reasons";
-import { buildUserTasteProfile } from "@/lib/taste-profile";
-import {
-  enforceAutoDjRuleOfThree,
-  filterFreshVoicesTracks,
-  pickSurpriseTrack,
-} from "@/lib/collaboration-discovery";
-import { buildOfflineMix } from "@/lib/offline-mix";
-import { getRecFlag } from "@/lib/rec-flags";
+import { initRecMetrics } from "@/lib/rec-metrics";
+import { pickSurpriseTrack } from "@/lib/collaboration-discovery";
 import { runStartupMigrations } from "@/lib/startup-migration";
 import { TasteNudgeCoachmark } from "@/components/music/ui/TasteNudgeCoachmark";
 import {
@@ -205,10 +122,7 @@ import {
   type TasteNudgeTriggerReason,
 } from "@/lib/taste-nudge";
 import { safeStorage } from "@/lib/safe-storage";
-import { GuestSignInPromptModal } from "@/components/music/ui/GuestSignInPromptModal";
 import { ProfilePanel } from "@/components/music/ui/ProfilePanel";
-import { FeedbackBottomSheet } from "@/components/music/ui/FeedbackBottomSheet";
-import { WebFeedbackPrompt } from "@/components/music/ui/WebFeedbackPrompt";
 import { shouldPromptFeedback } from "@/lib/feedback";
 
 export const Route = createFileRoute("/")({
@@ -347,12 +261,6 @@ function MusicApp() {
   const [showSleepTimer, setShowSleepTimer] = useState(false);
   const [shareTrack, setShareTrack] = useState<Track | null>(null);
   const [shareLyricSnippet, setShareLyricSnippet] = useState<string | undefined>(undefined);
-  const [downloadedIds, setDownloadedIds] = useState<Set<string>>(new Set());
-  const [downloadedTracks, setDownloadedTracks] = useState<Track[]>([]);
-  const [downloadingIds, setDownloadingIds] = useState<Set<string>>(new Set());
-  const [downloadProgress, setDownloadProgress] = useState<Record<string, number>>({});
-  const [deleteConfirmTrack, setDeleteConfirmTrack] = useState<Track | null>(null);
-  const [activeDownloadTrack, setActiveDownloadTrack] = useState<{ track: Track; isDone?: boolean } | null>(null);
   const [isMuted, setIsMuted] = useState(false);
   const [prevVolume, setPrevVolume] = useState(80);
   // Playlist creation dialog state
@@ -408,6 +316,25 @@ function MusicApp() {
   likedIdsRef.current = likedIds;
   const likesRef = useRef(likes);
   likesRef.current = likes;
+  const downloadTasteBridgeRef = useRef<DownloadTasteBridge | null>(null);
+
+  const {
+    downloadedIds,
+    downloadedTracks,
+    downloadingIds,
+    downloadProgress,
+    deleteConfirmTrack,
+    setDeleteConfirmTrack,
+    activeDownloadTrack,
+    setActiveDownloadTrack,
+    handleDownload,
+    handleRemoveDownload,
+  } = useOfflineDownloads({
+    setTab,
+    showToast,
+    bridgeRef: downloadTasteBridgeRef,
+  });
+
   const downloadedIdsRef = useRef(downloadedIds);
   downloadedIdsRef.current = downloadedIds;
 
@@ -613,6 +540,12 @@ function MusicApp() {
     setQueueDirty(true);
   }, [setDailyMixDirty, setMadeForYouDirty, setQueueDirty]);
 
+  downloadTasteBridgeRef.current = {
+    getSessionContext,
+    markTasteDirty,
+    likesCount: likes.length,
+  };
+
   const { pullToRefreshProps, isPulling } = usePullToRefresh({
     onRefresh: async () => {
       try {
@@ -639,8 +572,6 @@ function MusicApp() {
   }, [current, currentPlaybackSource, tab]);
   const canPrev = queue.length > 0;
   const canNext = queue.length > 0 || recs.length > 0 || trendingList.length > 0 || oldSongsList.length > 0;
-
-  const hasSwitchedOfflineOnStartupRef = useRef(false);
 
   // Consolidated network online/offline event detection
   useEffect(() => {
@@ -730,34 +661,6 @@ function MusicApp() {
     setShowUpdateModal(true);
   }, [updateRelease]);
 
-  // Refresh downloads on mount & hydrate context engine
-  useEffect(() => {
-    contextEngine.loadFromStorage();
-    void listDownloads().then((items: DownloadInfo[]) => {
-      const ids = new Set(items.map((t: DownloadInfo) => t.track.id));
-      setDownloadedIds(ids);
-      const tracks = items.map((t: DownloadInfo) => t.track);
-      setDownloadedTracks(tracks);
-
-      // On offline startup, show downloaded songs if any are available
-      if (
-        !hasSwitchedOfflineOnStartupRef.current &&
-        typeof navigator !== "undefined" &&
-        navigator.onLine === false
-      ) {
-        hasSwitchedOfflineOnStartupRef.current = true;
-        if (tracks.length > 0) {
-          setTab("downloads");
-          setMessage("Offline mode: showing your downloaded songs");
-          setTimeout(() => setMessage(null), 4000);
-        } else {
-          setMessage("You are offline. Connect to internet to stream music.");
-          setTimeout(() => setMessage(null), 4000);
-        }
-      }
-    });
-  }, []);
-
   // Show language & artist onboarding for new users / accounts without song language preferences
   useEffect(() => {
     if (!hydrated) return;
@@ -772,193 +675,6 @@ function MusicApp() {
       if (timer) clearTimeout(timer);
     };
   }, [hydrated, settings.languages.length]);
-
-function getPodcastResumePosition(trackId: string): number {
-  if (typeof window === "undefined" || !trackId) return 0;
-  try {
-    const raw = safeStorage.getItem("melodymap.podcast_positions.v1");
-    if (!raw) return 0;
-    const map = JSON.parse(raw);
-    return typeof map[trackId] === "number" ? map[trackId] : 0;
-  } catch {
-    return 0;
-  }
-}
-
-function savePodcastResumePosition(trackId: string, pos: number) {
-  if (typeof window === "undefined" || !trackId || pos < 5) return;
-  try {
-    const raw = safeStorage.getItem("melodymap.podcast_positions.v1");
-    const map = raw ? JSON.parse(raw) : {};
-    map[trackId] = Math.floor(pos);
-    safeStorage.setItem("melodymap.podcast_positions.v1", JSON.stringify(map));
-  } catch {}
-}
-
-  const handleDownload = async (track: Track) => {
-    const dur = parseDurationSeconds(track.duration);
-
-    // 1. Refuse tracks > 2 hours
-    if (dur > 7200) {
-      setMessage("Files over 2 hours cannot be downloaded for offline use");
-      setTimeout(() => setMessage(null), 3500);
-      return;
-    }
-
-    // 2. For episodes between 20 min and 2 hours, stream directly to disk if supported
-    if (dur > 1200) {
-      if (typeof window !== "undefined" && "showSaveFilePicker" in window) {
-        try {
-          setDownloadingIds((prev) => new Set([...prev, track.id]));
-          setMessage(`Saving "${track.title}" to disk...`);
-          const handle = await (window as any).showSaveFilePicker({
-            suggestedName: `${track.title.replace(/[/\\?%*:|"<>]/g, "_")}.m4a`,
-            types: [
-              {
-                description: "Audio File",
-                accept: { "audio/mp4": [".m4a", ".mp4", ".aac"] },
-              },
-            ],
-          });
-          const writable = await handle.createWritable();
-          const res = await fetch(buildProxyDownloadUrl(track));
-          if (!res.ok || !res.body) throw new Error("Download stream failed");
-          await res.body.pipeTo(writable);
-          setMessage(`Saved "${track.title}" to disk`);
-        } catch (err: any) {
-          if (err?.name !== "AbortError") {
-            setMessage("Failed to save audio file to disk");
-          }
-        } finally {
-          setDownloadingIds((prev) => {
-            const next = new Set(prev);
-            next.delete(track.id);
-            return next;
-          });
-          setTimeout(() => setMessage(null), 3500);
-        }
-        return;
-      } else {
-        setMessage("Episodes over 20 minutes cannot be saved to browser storage");
-        setTimeout(() => setMessage(null), 3500);
-        return;
-      }
-    }
-
-    // Standard download -> saved to IndexedDB for in-app offline play AND triggered to save to phone/disk
-    setDownloadingIds((prev) => new Set([...prev, track.id]));
-    setDownloadProgress((prev) => ({ ...prev, [track.id]: 10 }));
-    setActiveDownloadTrack({ track, isDone: false });
-    try {
-      const { blob, resolvedUrl } = await fetchFullAudioBlob(track, {
-        onProgress: (pct) => {
-          setDownloadProgress((prev) => ({ ...prev, [track.id]: pct }));
-        },
-      });
-
-      const savedTrack: Track = isSaavnCdnUrl(resolvedUrl)
-        ? { ...track, previewUrl: resolvedUrl }
-        : track;
-
-      let imgBlob: Blob | undefined;
-      if (track.thumbnail && track.thumbnail.startsWith("http")) {
-        try {
-          const imgRes = await fetch(track.thumbnail);
-          if (imgRes.ok) imgBlob = await imgRes.blob();
-        } catch {}
-      }
-
-      // 1. Save to in-app offline storage (IndexedDB)
-      await saveDownload(savedTrack, blob, imgBlob);
-      setDownloadedIds((prev) => new Set([...prev, track.id]));
-      setDownloadedTracks((prev) => {
-        if (prev.some((t) => t.id === track.id)) return prev;
-        return [savedTrack, ...prev];
-      });
-
-      // 2. Trigger direct file download to device storage (.m4a/.mp3)
-      try {
-        const safeFileName = `${(track.title || "Song").replace(/[/\\?%*:|"<>]/g, "_")} - ${(track.artist || "MelodyMap").replace(/[/\\?%*:|"<>]/g, "_")}.m4a`;
-        const blobUrl = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = blobUrl;
-        a.download = safeFileName;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
-      } catch (saveErr) {
-        console.warn("[MelodyMap] Disk save failed, in-app offline saved successfully", saveErr);
-      }
-
-      setDownloadProgress((prev) => ({ ...prev, [track.id]: 100 }));
-      setActiveDownloadTrack({ track, isDone: true });
-      setTimeout(() => {
-        setActiveDownloadTrack((curr) => (curr?.track.id === track.id ? null : curr));
-      }, 3000);
-
-      if (!isPodcastTrack(track)) {
-        const ctx = getSessionContext();
-        const event = telemetry.logEvent({
-          trackId: track.id,
-          artist: track.artist,
-          title: track.title,
-          eventType: "DOWNLOADED",
-          positionSeconds: 0,
-          durationSeconds: parseDurationSeconds(track.duration),
-          fractionPlayed: 1.0,
-          timestamp: Date.now(),
-          context: {
-            hourOfDay: ctx.hourOfDay,
-            discoverySetting: ctx.discoveryPercent,
-            source: getTrackSource(track.id),
-          },
-        });
-        thompsonSamplingPolicy.recordFeedback(event, ctx);
-        markTasteDirty();
-      }
-
-      const showRecTip =
-        !isPodcastTrack(track) &&
-        consumeFirstActionRecommendationTip(likes.length + downloadedTracks.length + 1);
-      setMessage(
-        showRecTip
-          ? `Downloaded "${track.title}" — favorites also boost future recommendations!`
-          : `Downloaded "${track.title}" to storage & offline library`,
-      );
-    } catch (err) {
-      console.warn("[MelodyMap] handleDownload failed:", err);
-      setActiveDownloadTrack(null);
-      setMessage(`Failed to download "${track.title || "song"}" — please check connection`);
-    } finally {
-      setDownloadingIds((prev) => {
-        const next = new Set(prev);
-        next.delete(track.id);
-        return next;
-      });
-      setDownloadProgress((prev) => {
-        const next = { ...prev };
-        delete next[track.id];
-        return next;
-      });
-      setTimeout(() => setMessage(null), 3000);
-    }
-  };
-
-  const handleRemoveDownload = async (track: Track) => {
-    await removeDownload(track.id);
-    setDownloadedIds((prev) => {
-      const next = new Set(prev);
-      next.delete(track.id);
-      return next;
-    });
-    setDownloadedTracks((prev) => prev.filter((t) => t.id !== track.id));
-    if (!isPodcastTrack(track)) {
-      markTasteDirty();
-    }
-    setMessage(`Removed offline copy of "${track.title}"`);
-    setTimeout(() => setMessage(null), 3000);
-  };
 
   const consecutiveErrorsRef = useRef<number>(0);
   const lastErrorTimeRef = useRef<number>(0);
@@ -1552,6 +1268,23 @@ function savePodcastResumePosition(trackId: string, pos: number) {
     [playSong],
   );
   startMoodQueueRef.current = startQueue;
+
+  const playOrFocusTrack = useCallback(
+    (tracks: Track[], idx: number, source: string) => {
+      const target = tracks[idx];
+      if (!target) return;
+      if (currentRef.current?.id === target.id) {
+        if (isPlayingRef.current) {
+          setShowFullScreen(true);
+        } else {
+          play();
+        }
+        return;
+      }
+      startQueue(tracks, idx, source);
+    },
+    [currentRef, play, startQueue],
+  );
 
   const handleStartSongRadio = useCallback(
     async (track: Track) => {
@@ -2385,74 +2118,20 @@ function savePodcastResumePosition(trackId: string, pos: number) {
   const playerPositionRef = useRef(player.position);
   playerPositionRef.current = player.position;
 
-  // ─── Native Android background playback (Spotify-style) ───
-  // Keeps the foreground media service, lockscreen notification, and headset
-  // buttons in sync with the player. Every call no-ops outside the APK.
-  const nativeHandlersRef = useRef({ togglePlay, goNext, goPrev, seek: player.seek, toggleLike: handleToggleLike });
-  nativeHandlersRef.current = { togglePlay, goNext, goPrev, seek: player.seek, toggleLike: handleToggleLike };
-
-  // Media commands arriving from the lockscreen, notification action buttons,
-  // and headset/hardware media keys (installed once, dispatches via refs).
-  // The Like button goes through a guard: OEM SystemUI can re-fire a tap, and the
-  // queue may have advanced since the heart was drawn, so the request is validated
-  // against the active track before it is allowed to write to the library.
-  const nativeLikeGuardRef = useRef(createNativeLikeGuard());
-  useEffect(() => {
-    if (!isNativePlaybackEnv()) return;
-    return installMediaCommandHandler({
-      play: () => {
-        if (isNativeCallActive()) return;
-        if (!isPlayingRef.current) nativeHandlersRef.current.togglePlay();
-      },
-      pause: () => {
-        if (isPlayingRef.current) nativeHandlersRef.current.togglePlay();
-      },
-      next: () => nativeHandlersRef.current.goNext(),
-      prev: () => nativeHandlersRef.current.goPrev(),
-      seek: (seconds) => nativeHandlersRef.current.seek(seconds),
-      like: (trackId) => {
-        const cur = currentRef.current;
-        nativeLikeGuardRef.current.request(
-          trackId,
-          cur?.id,
-          () => {
-            if (!cur) return;
-            nativeHandlersRef.current.toggleLike(cur);
-          },
-        );
-      },
-    });
-  }, []);
-
-  // Playback state → foreground notification + MediaSession. Also fires the
-  // one-per-install battery-optimization prompt on the first real play.
-  useEffect(() => {
-    if (!isNativePlaybackEnv() || !current) return;
-    notifyPlaybackState(player.isPlaying ? "playing" : "paused", {
-      id: current.id,
-      title: current.title,
-      artist: current.artist,
-      duration: player.duration || parseDurationSeconds(current.duration),
-      // Position is intentionally read from a ref: the periodic interval below
-      // keeps the lockscreen progress bar fresh without spamming the bridge.
-      position: playerPositionRef.current,
-      liked: likedIds.has(current.id),
-    });
-    if (player.isPlaying) {
-      requestBatteryOptimizationExemption();
-    }
-  }, [current, player.isPlaying, player.duration, likedIds]);
-
-  // Lightweight periodic position sync for the lockscreen progress bar.
-  useEffect(() => {
-    if (!isNativePlaybackEnv()) return;
-    const iv = window.setInterval(() => {
-      if (isPlayingRef.current) {
-        notifyPlaybackPosition(playerPositionRef.current);
-      }
-    }, 5000);
-    return () => window.clearInterval(iv);
-  }, []);
+  useNativePlaybackSync({
+    current,
+    currentRef,
+    isPlaying: player.isPlaying,
+    isPlayingRef,
+    positionRef: playerPositionRef,
+    duration: player.duration,
+    likedIds,
+    togglePlay,
+    goNext,
+    goPrev,
+    seek: player.seek,
+    toggleLike: handleToggleLike,
+  });
 
   // Track play count after 5 cumulative seconds of active playback without misfiring on pause or seeks
   const logPlayRef = useRef(logPlay);
@@ -3062,23 +2741,23 @@ function savePodcastResumePosition(trackId: string, pos: number) {
                 </div>
               )}
 
-              {/* Option 3: Offline Mode Status Banner */}
+              {/* Offline Mode Status Banner */}
               {isOffline && (
                 <div
                   role="status"
                   aria-live="polite"
-                  className="mb-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-2xl border border-amber-500/20 bg-amber-500/10 px-4 py-3 backdrop-blur-md text-amber-200 shadow-sm animate-fade-in"
+                  className="mb-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-2xl border border-amber-500/35 bg-amber-50/95 px-4 py-3 text-amber-950 shadow-xs animate-fade-in"
                 >
                   <div className="flex items-center gap-2.5">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-500/20 text-amber-400">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-700">
                       <WifiOff className="h-4 w-4" />
                     </div>
                     <div>
-                      <p className="text-xs font-semibold text-amber-100 flex items-center gap-1.5">
+                      <p className="text-xs font-semibold text-amber-950 flex items-center gap-1.5">
                         Offline Mode
-                        <span className="inline-block h-1.5 w-1.5 rounded-full bg-amber-400 animate-pulse" />
+                        <span className="inline-block h-1.5 w-1.5 rounded-full bg-amber-600 animate-pulse" />
                       </p>
-                      <p className="text-[11px] text-amber-200/80 leading-snug">
+                      <p className="text-[11px] text-amber-800 leading-snug">
                         No internet connection. Playing your downloaded & saved music.
                       </p>
                     </div>
@@ -3087,7 +2766,7 @@ function savePodcastResumePosition(trackId: string, pos: number) {
                     <button
                       type="button"
                       onClick={() => setTab("downloads")}
-                      className="ml-auto sm:ml-0 shrink-0 inline-flex items-center gap-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 active:scale-95 px-3 py-1.5 text-xs font-medium text-amber-100 transition-all border border-amber-500/30"
+                      className="ml-auto sm:ml-0 shrink-0 inline-flex items-center gap-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 active:scale-95 px-3 py-1.5 text-xs font-medium text-white transition-all shadow-xs"
                     >
                       <span>Downloads ({downloadedTracks.length})</span>
                     </button>
@@ -3132,17 +2811,9 @@ function savePodcastResumePosition(trackId: string, pos: number) {
                           startQueue(shuffled, 0, moodSource);
                         }
                       }}
-                      onPlayTrack={(track, i) => {
-                        if (current?.id === track.id) {
-                          if (player.isPlaying) {
-                            setShowFullScreen(true);
-                          } else {
-                            play();
-                          }
-                          return;
-                        }
+                      onPlayTrack={(_track, i) => {
                         const moodSource = selectedMood ? `mood:${selectedMood.label}` : "mood";
-                        startQueue(moodTracks, i, moodSource);
+                        playOrFocusTrack(moodTracks, i, moodSource);
                       }}
                       onToggleLike={handleToggleLike}
                       onToggleDislike={handleToggleDislike}
@@ -3158,24 +2829,19 @@ function savePodcastResumePosition(trackId: string, pos: number) {
                     />
                   ) : (
                     <>
-                      {/* Greeting & Moods */}
+                      {/* Greeting & Feed Refresh */}
                       <div className="flex flex-wrap items-center justify-between gap-4">
                         <div>
-                          <div className="flex items-center gap-2 mb-1">
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-purple-500/15 text-purple-600 border border-purple-500/25">
-                              <Music2 className="h-3 w-3" />
-                              Melody Music
-                            </span>
-                          </div>
                           <h1 suppressHydrationWarning className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
-                            Good {new Date().getHours() < 12 ? "morning" : new Date().getHours() < 18 ? "afternoon" : "evening"}, <span className="text-animated-gradient">{auth.profile?.display_name?.split(" ")[0] || "Listener"}</span>
+                            Good {new Date().getHours() < 12 ? "morning" : new Date().getHours() < 18 ? "afternoon" : "evening"},{" "}
+                            <span className="text-primary">{auth.profile?.display_name?.split(" ")[0] || "Listener"}</span>
                           </h1>
                           <p className="text-xs text-muted-foreground font-normal mt-0.5">
                             {likes.length === 0 && history.length === 0 && downloadedTracks.length === 0
-                              ? "Fresh new releases & recently popular hits"
+                              ? "Fresh new releases & popular hits"
                               : (dailyMixDirty || madeForYouDirty)
-                                ? "Your likes & downloads updated — tap Refresh for new picks"
-                                : "Recommended based on your likes, downloads & listening"}
+                                ? "Your library changed — tap Update Mix for fresh picks"
+                                : "Tailored from your likes, downloads & listening"}
                           </p>
                         </div>
 
@@ -3236,15 +2902,7 @@ function savePodcastResumePosition(trackId: string, pos: number) {
                           saveRecentSearch(artist.name);
                           void searchFor(artist.name, "songs", "all", 60);
                         }}
-                        onPlayTrack={(track, sectionTracks, i) => {
-                          if (current?.id === track.id) {
-                            if (player.isPlaying) {
-                              setShowFullScreen(true);
-                            } else {
-                              play();
-                            }
-                            return;
-                          }
+                        onPlayTrack={(_track, sectionTracks, i) => {
                           const source =
                             sectionTracks === dailyMixTracks
                               ? "daily-mix"
@@ -3253,7 +2911,7 @@ function savePodcastResumePosition(trackId: string, pos: number) {
                                 : sectionTracks === offlineMix
                                   ? "offline-mix"
                                   : "made-for-you";
-                          startQueue(sectionTracks, i, source);
+                          playOrFocusTrack(sectionTracks, i, source);
                         }}
                         onToggleLike={handleToggleLike}
                         onOpenOptions={(t) => setOptionsTrack(t)}
@@ -3294,17 +2952,11 @@ function savePodcastResumePosition(trackId: string, pos: number) {
               <div className={cn("space-y-5 pt-1", tabDirection === 'right' ? "animate-slide-right" : "animate-slide-left")}>
                 <div className="flex items-center justify-between pb-1">
                   <div>
-                    <div className="flex items-center gap-2 mb-1">
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-purple-500/15 text-purple-600 border border-purple-500/25">
-                        <Compass className="h-3 w-3" />
-                        Melody Music
-                      </span>
-                    </div>
                     <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
                       Explore & Discover
                     </h1>
                     <p className="text-xs text-muted-foreground font-normal mt-0.5">
-                      Top charts, fresh releases & golden classics in Melody Music
+                      Top charts, fresh releases & golden classics
                     </p>
                   </div>
 
@@ -3334,22 +2986,14 @@ function savePodcastResumePosition(trackId: string, pos: number) {
                   newReleasesLoading={newReleasesLoading || exploreLoading}
                   onRefreshOldSongs={handleRefreshOldSongs}
                   oldSongsLoading={oldSongsLoading || exploreLoading}
-                  onPlayTrack={(track, sectionTracks, i) => {
-                    if (current?.id === track.id) {
-                      if (player.isPlaying) {
-                        setShowFullScreen(true);
-                      } else {
-                        play();
-                      }
-                      return;
-                    }
+                  onPlayTrack={(_track, sectionTracks, i) => {
                     const source =
                       sectionTracks === trendingList
                         ? "trending"
                         : sectionTracks === oldSongsList
                           ? "old-songs"
                           : "new-releases";
-                    startQueue(sectionTracks, i, source);
+                    playOrFocusTrack(sectionTracks, i, source);
                   }}
                   onOpenOptions={(t) => setOptionsTrack(t)}
                   onToggleLike={handleToggleLike}
@@ -3385,17 +3029,7 @@ function savePodcastResumePosition(trackId: string, pos: number) {
                     void searchFor(query, "songs", newFilter);
                   }
                 }}
-                onPlayTrack={(track, i) => {
-                  if (current?.id === track.id) {
-                    if (player.isPlaying) {
-                      setShowFullScreen(true);
-                    } else {
-                      play();
-                    }
-                    return;
-                  }
-                  startQueue(results, i, "search");
-                }}
+                onPlayTrack={(_track, i) => playOrFocusTrack(results, i, "search")}
                 onToggleLike={handleToggleLike}
                 onOpenOptions={(t) => setOptionsTrack(t)}
                 likedIds={likedIds}
@@ -3440,17 +3074,7 @@ function savePodcastResumePosition(trackId: string, pos: number) {
                   if (mix !== "replay") void loadMix(mix);
                 }}
                 onPlayAll={() => startQueue(visibleMix, 0, "mix")}
-                onPlay={(track, i) => {
-                  if (current?.id === track.id) {
-                    if (player.isPlaying) {
-                      setShowFullScreen(true);
-                    } else {
-                      play();
-                    }
-                    return;
-                  }
-                  startQueue(visibleMix, i, "mix");
-                }}
+                onPlay={(_track, i) => playOrFocusTrack(visibleMix, i, "mix")}
                 onToggleLike={handleToggleLike}
                 onToggleDislike={handleToggleDislike}
                 onArtistClick={openArtist}
@@ -3558,17 +3182,9 @@ function savePodcastResumePosition(trackId: string, pos: number) {
                 isPlaying={player.isPlaying}
                 onNavigateSection={handleMobileLibraryNav}
                 onOpenOptions={(t) => setOptionsTrack(t)}
-                onPlayTrack={(tracks, i) => {
-                  if (current?.id === tracks[i]?.id) {
-                    if (player.isPlaying) {
-                      setShowFullScreen(true);
-                    } else {
-                      play();
-                    }
-                    return;
-                  }
-                  startQueue(tracks, i, tracks === history ? "history" : "library");
-                }}
+                onPlayTrack={(tracks, i) =>
+                  playOrFocusTrack(tracks, i, tracks === history ? "history" : "library")
+                }
               />
               </div>
             )}
@@ -3613,112 +3229,44 @@ function savePodcastResumePosition(trackId: string, pos: number) {
               </div>
             )}
 
-            {/* FAVOURITES / HISTORY / DOWNLOADS TABS (TrackList) */}
+            {/* FAVOURITES / HISTORY / DOWNLOADS TABS */}
             {(tab === "likes" || tab === "history" || tab === "downloads") && (
-              <div className={cn("space-y-4", tabDirection === 'right' ? "animate-slide-right" : "animate-slide-left")}>
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-xl font-bold text-foreground">
-                      {tab === "likes"
-                        ? "Your Favourites"
-                        : tab === "downloads"
-                          ? "Downloaded Songs"
-                          : "Recently Played"}
-                    </h2>
-                  </div>
-                  {tab === "history" && history.length > 0 && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        if (typeof window !== "undefined" && window.confirm("Clear playback history?")) {
-                          clearHistory();
-                        }
-                      }}
-                      className="text-xs text-muted-foreground hover:text-foreground"
-                    >
-                      Clear history
-                    </Button>
-                  )}
-                </div>
-
-                {/* History in-tab real-time search bar */}
-                {tab === "history" && history.length > 0 && (
-                  <div className="relative flex items-center w-full">
-                    <Search className="absolute left-3.5 h-4 w-4 text-muted-foreground pointer-events-none" />
-                    <input
-                      type="text"
-                      value={historyQuery}
-                      onChange={(e) => setHistoryQuery(e.target.value)}
-                      placeholder="Search listening history..."
-                      className="w-full rounded-xl bg-card border border-hair pl-10 pr-9 py-2 text-base md:text-sm text-foreground shadow-xs placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/10 focus:outline-none transition-all"
-                    />
-                    {historyQuery && (
-                      <button
-                        type="button"
-                        onClick={() => setHistoryQuery("")}
-                        className="absolute right-2.5 p-1 rounded-full text-muted-foreground hover:text-foreground hover:bg-chip transition-colors"
-                        title="Clear history search"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                <TrackList
-                  tracks={visible}
-                  variant={tab === "downloads" ? "minimal" : "standard"}
-                  currentId={current?.id}
-                  isPlaying={player.isPlaying}
-                  likedIds={likedIds}
-                  dislikedIds={dislikedIds}
-                  downloadedIds={downloadedIds}
-                  downloadingIds={downloadingIds}
-                  downloadProgress={downloadProgress}
-                  onDownload={(track) => void handleDownload(track)}
-                  onRemoveDownload={(track) => setDeleteConfirmTrack(track)}
-                  onOpenOptions={(t) => setOptionsTrack(t)}
-                  onPlay={(track, i) => {
-                    if (current?.id === track.id) {
-                      if (player.isPlaying) {
-                        setShowFullScreen(true);
-                      } else {
-                        play();
-                      }
-                      return;
-                    }
-                    const source =
-                      tab === "history"
-                        ? "history"
-                        : tab === "likes"
-                          ? "likes"
-                          : tab === "downloads"
-                            ? "downloads"
-                            : "library";
-                    startQueue(visible, i, source);
-                  }}
-                  onToggleLike={handleToggleLike}
-                  onToggleDislike={(track) => {
-                    handleToggleDislike(track);
-                    setRecs((prev) => prev.filter((t) => t.id !== track.id));
-                  }}
-                  onArtistClick={openArtist}
-                  playlists={playlists}
-                  onAddToPlaylist={handleAddToPlaylist}
-                  onAddToQueue={(track) => enqueue([track])}
-                  onCreatePlaylistWith={(track) => setCreatePlaylistTrack(track)}
-                  emptyMessage={
-                    tab === "likes"
-                      ? "Tap the heart on any song to save your favourites."
-                      : tab === "downloads"
-                        ? "No downloaded songs yet. Tap the 3 dots on any song and choose 'Download' to listen offline and save to your phone."
-                        : historyQuery
-                          ? `No songs found matching "${historyQuery}" in your history.`
-                          : "Songs you listen to will appear here."
-                  }
-                />
-              </div>
+              <LibraryCollectionTab
+                kind={tab}
+                tracks={visible}
+                currentId={current?.id}
+                isPlaying={player.isPlaying}
+                likedIds={likedIds}
+                dislikedIds={dislikedIds}
+                downloadedIds={downloadedIds}
+                downloadingIds={downloadingIds}
+                downloadProgress={downloadProgress}
+                playlists={playlists}
+                historyCount={history.length}
+                historyQuery={historyQuery}
+                tabDirection={tabDirection}
+                onHistoryQueryChange={setHistoryQuery}
+                onClearHistory={clearHistory}
+                onPlay={(_track, i) =>
+                  playOrFocusTrack(
+                    visible,
+                    i,
+                    tab === "history" ? "history" : tab === "likes" ? "likes" : "downloads",
+                  )
+                }
+                onDownload={(track) => void handleDownload(track)}
+                onRemoveDownload={(track) => setDeleteConfirmTrack(track)}
+                onOpenOptions={(t) => setOptionsTrack(t)}
+                onToggleLike={handleToggleLike}
+                onToggleDislike={(track) => {
+                  handleToggleDislike(track);
+                  setRecs((prev) => prev.filter((t) => t.id !== track.id));
+                }}
+                onArtistClick={openArtist}
+                onAddToPlaylist={handleAddToPlaylist}
+                onAddToQueue={(track) => enqueue([track])}
+                onCreatePlaylistWith={(track) => setCreatePlaylistTrack(track)}
+              />
             )}
           </div>
         </ErrorBoundary>
@@ -3781,16 +3329,6 @@ function savePodcastResumePosition(trackId: string, pos: number) {
         />
       )}
 
-      {/* Floating Download Notification Pill */}
-      {activeDownloadTrack && (
-        <DownloadFloatingPill
-          track={activeDownloadTrack.track}
-          progress={downloadProgress[activeDownloadTrack.track.id]}
-          isDone={activeDownloadTrack.isDone}
-          onClose={() => setActiveDownloadTrack(null)}
-        />
-      )}
-
       {/* 5-Tab Bottom Navigation */}
       <MobileNav
         activeTab={tab}
@@ -3798,398 +3336,164 @@ function savePodcastResumePosition(trackId: string, pos: number) {
         hasTrack={!!current}
       />
 
-      {/* SUSPENSE-WRAPPED CODE-SPLIT MODALS & PANELS */}
-      <Suspense fallback={null}>
-        {/* FULL SCREEN PLAYER MODAL */}
-        {showFullScreen && (
-          <FullScreenPlayer
-            track={current ?? null}
-            isPlaying={player.isPlaying}
-            isLoading={player.isLoading}
-            liked={isTrackLiked(current, likedIds, likes)}
-            position={player.position}
-            duration={player.duration}
-            volume={volume}
-            playbackSpeed={player.playbackSpeed}
-            playlistName={activePlaybackSource}
-            shuffle={shuffle}
-            repeatMode={repeatMode}
-            onToggleShuffle={toggleShuffle}
-            onToggleRepeat={toggleRepeat}
-            onTogglePlay={togglePlay}
-            onToggleLike={() => current && handleToggleLike(current)}
-            onNext={goNext}
-            onPrevious={goPrev}
-            onSeek={(s) => player.seek(s)}
-            onSkipForward={player.skipForward}
-            onSkipBackward={player.skipBackward}
-            onSpeedChange={player.setSpeed}
-            onVolumeChange={(v) => {
-              setVolume(v);
-              applyVolume(v);
-            }}
-            onClose={() => setShowFullScreen(false)}
-            onOpenQueue={() => setShowQueue((v) => !v)}
-            isQueueOpen={showQueue}
-            onOpenLyrics={() => setShowLyrics(true)}
-            onOpenSleepTimer={() => setShowSleepTimer(true)}
-            onOpenEqualizer={() => setShowEqualizer(true)}
-            onOpenPip={() => {
-              setShowFullScreen(false);
-              setShowFloatingMini(true);
-            }}
-            onOpenShortcuts={() => setShowShortcuts(true)}
-            onOpenOptions={(t) => setOptionsTrack(t)}
-            onAddToPlaylist={(t) => setCreatePlaylistTrack(t)}
-            onShare={(t, snippet) => {
-              setShareLyricSnippet(snippet);
-              setShareTrack(t);
-            }}
-            onPodcastChannelClick={(t) =>
-              openPodcastShow({ id: t.podcastId, title: t.album || t.artist })
-            }
-            onArtistClick={(artist, t) => openArtist(artist, t ?? current ?? undefined)}
-            canNext={canNext}
-            canPrevious={canPrev}
-          />
-        )}
-
-        {/* SONG OPTIONS BOTTOM SHEET */}
-        <SongOptionsModal
-          open={!!optionsTrack}
-          track={optionsTrack}
-          isLiked={isTrackLiked(optionsTrack, likedIds, likes)}
-          isDownloaded={downloadedIds.has(optionsTrack?.id ?? "")}
-          isDownloading={downloadingIds.has(optionsTrack?.id ?? "")}
-          downloadProgress={optionsTrack ? downloadProgress[optionsTrack.id] : undefined}
-          onClose={() => setOptionsTrack(null)}
-          onToggleLike={(t) => handleToggleLike(t)}
-          onAddToPlaylist={(t) => setCreatePlaylistTrack(t)}
-          onDownload={(t) =>
-            downloadedIds.has(t.id) ? setDeleteConfirmTrack(t) : void handleDownload(t)
-          }
-          onAddToQueue={(t) => enqueue([t], getTrackSource(t.id))}
-          onStartRadio={(t) => void handleStartSongRadio(t)}
-          onOpenLyrics={(t) => {
-            if (!current || current.id !== t.id) {
-              playSong(t, undefined, getTrackSource(t.id));
-            }
-            setShowLyrics(true);
-          }}
-          onOpenSleepTimer={() => setShowSleepTimer(true)}
-          onGoToArtist={(artist, t) => openArtist(artist, t ?? optionsTrack ?? undefined)}
-          onShare={(t) => {
-            setShareLyricSnippet(undefined);
-            setShareTrack(t);
-          }}
-          onDeleteFromLibrary={(t) => {
-            if (likedIds.has(t.id)) handleToggleLike(t);
-          }}
-        />
-
-        {/* FLOATING DOWNLOAD PROGRESS PILL */}
-        <DownloadFloatingPill
-          track={activeDownloadTrack?.track ?? null}
-          progress={activeDownloadTrack ? downloadProgress[activeDownloadTrack.track.id] : undefined}
-          isDone={activeDownloadTrack?.isDone}
-          onClose={() => setActiveDownloadTrack(null)}
-        />
-
-        {/* SLEEP TIMER MODAL */}
-        <SleepTimerModal
-          open={showSleepTimer}
-          volume={volume}
-          onVolumeChange={(v) => {
-            setVolume(v);
-            applyVolume(v);
-          }}
-          onClose={() => setShowSleepTimer(false)}
-          onSleep={() => {
-            sleepTimerHaltedRef.current = true;
-            pause();
-            setMessage("Sleep timer ended — playback stopped.");
-            setTimeout(() => setMessage(null), 5000);
-          }}
-        />
-
-        {/* SHARE SONG MODAL */}
-        <ShareModal
-          open={!!shareTrack}
-          track={shareTrack}
-          lyricsSnippet={shareLyricSnippet}
-          onClose={() => {
-            setShareTrack(null);
-            setShareLyricSnippet(undefined);
-          }}
-        />
-
-        {/* CONFIRM DELETE DOWNLOAD MODAL (2-STEP CONFIRMATION) */}
-        <ConfirmDeleteModal
-          open={!!deleteConfirmTrack}
-          track={deleteConfirmTrack}
-          onClose={() => setDeleteConfirmTrack(null)}
-          onConfirm={(track) => {
-            void handleRemoveDownload(track);
-            setDeleteConfirmTrack(null);
-          }}
-        />
-
-        {/* ADD TO PLAYLIST MODAL */}
-        <AddToPlaylistModal
-          open={!!createPlaylistTrack}
-          track={createPlaylistTrack}
-          playlists={playlists}
-          onClose={() => setCreatePlaylistTrack(null)}
-          onCreatePlaylist={(name, tracks) => {
-            createPlaylist(name, tracks ?? (createPlaylistTrack ? [createPlaylistTrack] : []));
-            setMessage(`Created playlist "${name}"`);
-            setTimeout(() => setMessage(null), 3000);
-          }}
-          onAddToPlaylist={(playlistId, track) => {
-            handleAddToPlaylist(playlistId, track);
-            const pl = playlists.find((p) => p.id === playlistId);
-            setMessage(`Added to "${pl?.name ?? "playlist"}"`);
-            setTimeout(() => setMessage(null), 3000);
-          }}
-        />
-
-        {/* GUEST SIGN-IN PROMPT MODAL */}
-        <GuestSignInPromptModal
-          open={guestPromptOpen}
-          onClose={() => setGuestPromptOpen(false)}
-          actionTitle={guestPromptDetails.title}
-          actionDescription={guestPromptDetails.description}
-        />
-
-        {/* LYRICS PANEL */}
-        {showLyrics && current && (
-          <LyricsPanel
-            trackId={current.id}
-            trackTitle={current.title}
-            trackArtist={current.artist}
-            currentTime={player.position}
-            isPlaying={player.isPlaying}
-            onSeek={(s) => player.seek(s)}
-            onClose={() => setShowLyrics(false)}
-          />
-        )}
-
-        {/* 10-BAND AUDIO EQUALIZER & FX MODAL */}
-        <EqualizerModal
-          open={showEqualizer}
-          onOpenChange={setShowEqualizer}
-          settings={player.equalizerSettings}
-          onPresetChange={player.setEqualizerPreset}
-          onBandGainChange={player.setBandGain}
-          onToggleEnabled={player.toggleEqualizer}
-          onCrossfadeChange={player.setCrossfadeDuration}
-          onQualityChange={player.setAudioQuality}
-          onSpatialModeChange={player.setSpatialMode}
-        />
-
-        {/* SETTINGS & AI RECOMMENDATION TUNING MODAL */}
-        <SettingsModal
-          open={showSettings}
-          onOpenChange={setShowSettings}
-          settings={settings}
-          onUpdateSettings={updateSettings}
-          onResetSettings={resetSettings}
-          onApplyRecs={() => void loadRecommendations()}
-          recLoading={recLoading}
-          onOpenLanguages={() => setTab("languages")}
-          continuous={continuous}
-          onContinuousChange={(v) => {
-            setContinuous(v);
-            safeStorage.setItem("melodymap.continuous.v1", String(v));
-          }}
-          onOpenEqualizer={() => setShowEqualizer(true)}
-          onOpenSleepTimer={() => setShowSleepTimer(true)}
-          onOpenShortcuts={() => setShowShortcuts(true)}
-          crossfade={player.equalizerSettings.crossfade}
-          onCrossfadeChange={player.setCrossfadeDuration}
-          userId={auth.userId}
-          userEmail={auth.email}
-          userProfile={auth.profile}
-          onUpdateProfile={auth.updateProfile}
-          onUpdatePassword={auth.updatePassword}
-          onSignOut={auth.signOut}
-          onOpenUpdateModal={(rel) => {
-            setUpdateRelease(rel);
-            setShowUpdateModal(true);
-          }}
-          onLibraryRestored={() => {
-            setShowSettings(false);
-            void loadRecommendations();
-          }}
-        />
-
-        {/* UNIFIED ACCOUNT & SETTINGS SHEET */}
-        <AccountSheet
-          open={showAccountSheet}
-          onOpenChange={setShowAccountSheet}
-          onOpenSettings={() => setShowSettings(true)}
-          onOpenEqualizer={() => setShowEqualizer(true)}
-          onOpenJam={() => setShowJamModal(true)}
-          onOpenSleepTimer={() => setShowSleepTimer(true)}
-          onOpenLanguages={() => setTab("languages")}
-          onOpenFeedback={() => {
-            setFeedbackManualMode(true);
-            setShowFeedbackSheet(true);
-          }}
-          onOpenInstallApp={handleOpenInstallApp}
-          onSignIn={() => {
-            setAuthModalMode("signin");
-            setShowAuthModal(true);
-          }}
-          onSignOut={async () => {
-            await auth.signOut();
-            setMessage("Signed out successfully");
-            setTimeout(() => setMessage(null), 3000);
-          }}
-          jamActive={!!jam.session}
-          jamParticipantsCount={jam.participants.length}
-        />
-
-        {/* IN-APP MODAL AUTH (LOGIN, SIGN UP & ACCOUNT PROFILE) */}
-        <AuthModal
-          open={showAuthModal}
-          onOpenChange={setShowAuthModal}
-          defaultMode={authModalMode}
-        />
-
-
-        {/* NEW USER ONBOARDING MODAL (SONG LANGUAGES & FAVOURITE ARTISTS) */}
-        <OnboardingModal
-          open={showOnboarding}
-          onOpenChange={setShowOnboarding}
-          currentLanguages={settings.languages}
-          currentArtists={settings.artists}
-          onSave={(data) => {
-            updateSettings({ languages: data.languages, artists: data.artists });
-            safeStorage.setItem("melodymap.onboarded.v1", "true");
-            setShowOnboarding(false);
-            setMessage("Preferences saved! Loading your personalized music...");
-            setTimeout(() => setMessage(null), 3500);
-            void loadRecommendations();
-          }}
-          onOpenSettings={() => {
-            setShowOnboarding(false);
-            setShowSettings(true);
-          }}
-        />
-
-        {/* KEYBOARD SHORTCUTS MODAL */}
-        <KeyboardShortcutsModal
-          open={showShortcuts}
-          onOpenChange={setShowShortcuts}
-        />
-
-        {/* JAM SESSION COLLABORATIVE LISTENING MODAL */}
-        <JamSessionModal
-          open={showJamModal}
-          onOpenChange={setShowJamModal}
-          session={jam.session}
-          participant={jam.participant}
-          participants={jam.participants}
-          queue={jam.queue}
-          isHost={jam.isHost}
-          isConnecting={jam.isConnecting}
-          error={jam.error}
-          hostDisconnected={jam.hostDisconnected}
-          hostGraceSeconds={jam.hostGraceSeconds}
-          skipVotes={jam.skipVotes}
-          currentTrack={current}
-          isPlaying={player.isPlaying}
-          onCreateJam={jam.createJam}
-          onJoinJam={jam.joinJam}
-          onLeaveJam={jam.leaveJam}
-          onRemoveFromQueue={jam.removeFromJamQueue}
-          onVoteToSkip={jam.voteToSkip}
-          onOpenSearch={() => {
-            setShowJamModal(false);
-            setTab("search");
-          }}
-          onOpenAuth={() => {
-            setShowJamModal(false);
-            setAuthModalMode("signin");
-            setShowAuthModal(true);
-          }}
-        />
-
-        {/* FLOATING UPDATE AVAILABLE POPUP BANNER WHEN USER MINIMIZED MODAL */}
-        {updateRelease &&
-          compareSemver(updateRelease.version, appVersion) > 0 &&
-          !showUpdateModal &&
-          dismissedUpdateBannerVersion !== updateRelease.version && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="fixed bottom-20 sm:bottom-6 right-3 left-3 sm:left-auto sm:w-96 z-40 rounded-2xl border border-primary/40 bg-card/95 backdrop-blur-xl shadow-xl p-3 flex items-center gap-3 animate-fade-in"
-            >
-              <div className="h-9 w-9 rounded-xl bg-primary/15 text-primary flex items-center justify-center shrink-0">
-                <Download className="h-4 w-4" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-bold text-foreground truncate">
-                  Update v{updateRelease.version} Available
-                </p>
-                <p className="text-[11px] text-muted-foreground truncate">
-                  Tap to download the latest version
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowUpdateModal(true)}
-                className="shrink-0 rounded-xl bg-primary text-primary-foreground px-3 py-1.5 text-xs font-semibold hover:bg-primary/90 active:scale-95 transition-all cursor-pointer"
-              >
-                Download
-              </button>
-              <button
-                type="button"
-                onClick={() => setDismissedUpdateBannerVersion(updateRelease.version)}
-                aria-label="Dismiss update banner"
-                className="shrink-0 p-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-chip transition-colors cursor-pointer"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          )}
-
-        {/* IN-APP APK UPDATE MODAL (OPTION B HANDOFF) */}
-        <AppUpdateModal
-          open={showUpdateModal}
-          onOpenChange={setShowUpdateModal}
-          updateInfo={updateRelease}
-          currentVersion={appVersion}
-        />
-
-        {/* FEEDBACK BOTTOM SHEET (ANDROID EXIT FLOW + MANUAL IN-APP TRIGGER) */}
-        <FeedbackBottomSheet
-          open={showFeedbackSheet}
-          manualMode={feedbackManualMode}
-          onClose={() => {
-            setShowFeedbackSheet(false);
-            setFeedbackManualMode(false);
-          }}
-          onExit={() => {
-            setShowFeedbackSheet(false);
-            setFeedbackManualMode(false);
-            void App.exitApp();
-          }}
-          userId={auth.userId}
-          isGuest={!auth.userId || !auth.isCloudAuth}
-        />
-
-        {/* MODERN NON-BLOCKING IN-APP FLOATING FEEDBACK PROMPT */}
-        {showWebFeedbackPrompt && !showFeedbackSheet && (
-          <WebFeedbackPrompt
-            userId={auth.userId}
-            isGuest={!auth.userId || !auth.isCloudAuth}
-            isNewListener={history.length <= 5 && likes.length <= 3}
-            onDismiss={() => setShowWebFeedbackPrompt(false)}
-          />
-        )}
-      </Suspense>
+      {/* CODE-SPLIT MODALS, DRAWERS & BANNERS */}
+      <AppModals
+        current={current ?? null}
+        isPlaying={player.isPlaying}
+        isLoading={player.isLoading}
+        position={player.position}
+        duration={player.duration}
+        volume={volume}
+        playbackSpeed={player.playbackSpeed}
+        activePlaybackSource={activePlaybackSource}
+        shuffle={shuffle}
+        repeatMode={repeatMode}
+        canNext={canNext}
+        canPrev={canPrev}
+        onToggleShuffle={toggleShuffle}
+        onToggleRepeat={toggleRepeat}
+        onTogglePlay={togglePlay}
+        onNext={goNext}
+        onPrevious={goPrev}
+        onSeek={(s) => player.seek(s)}
+        onSkipForward={player.skipForward}
+        onSkipBackward={player.skipBackward}
+        onSpeedChange={player.setSpeed}
+        onVolumeChange={(v) => {
+          setVolume(v);
+          applyVolume(v);
+        }}
+        showFullScreen={showFullScreen}
+        setShowFullScreen={setShowFullScreen}
+        showQueue={showQueue}
+        setShowQueue={setShowQueue}
+        showLyrics={showLyrics}
+        setShowLyrics={setShowLyrics}
+        showEqualizer={showEqualizer}
+        setShowEqualizer={setShowEqualizer}
+        showSleepTimer={showSleepTimer}
+        setShowSleepTimer={setShowSleepTimer}
+        showSettings={showSettings}
+        setShowSettings={setShowSettings}
+        showAccountSheet={showAccountSheet}
+        setShowAccountSheet={setShowAccountSheet}
+        showAuthModal={showAuthModal}
+        setShowAuthModal={setShowAuthModal}
+        authModalMode={authModalMode}
+        setAuthModalMode={setAuthModalMode}
+        showOnboarding={showOnboarding}
+        setShowOnboarding={setShowOnboarding}
+        showShortcuts={showShortcuts}
+        setShowShortcuts={setShowShortcuts}
+        showJamModal={showJamModal}
+        setShowJamModal={setShowJamModal}
+        setShowFloatingMini={setShowFloatingMini}
+        optionsTrack={optionsTrack}
+        setOptionsTrack={setOptionsTrack}
+        shareTrack={shareTrack}
+        setShareTrack={setShareTrack}
+        shareLyricSnippet={shareLyricSnippet}
+        setShareLyricSnippet={setShareLyricSnippet}
+        deleteConfirmTrack={deleteConfirmTrack}
+        setDeleteConfirmTrack={setDeleteConfirmTrack}
+        createPlaylistTrack={createPlaylistTrack}
+        setCreatePlaylistTrack={setCreatePlaylistTrack}
+        activeDownloadTrack={activeDownloadTrack}
+        setActiveDownloadTrack={setActiveDownloadTrack}
+        downloadProgress={downloadProgress}
+        downloadedIds={downloadedIds}
+        downloadingIds={downloadingIds}
+        onDownload={(track) => void handleDownload(track)}
+        onRemoveDownload={(track) => void handleRemoveDownload(track)}
+        likes={likes}
+        likedIds={likedIds}
+        playlists={playlists}
+        settings={settings}
+        recLoading={recLoading}
+        continuous={continuous}
+        onContinuousChange={(v) => {
+          setContinuous(v);
+          safeStorage.setItem("melodymap.continuous.v1", String(v));
+        }}
+        onUpdateSettings={updateSettings}
+        onResetSettings={resetSettings}
+        onReloadRecs={() => void loadRecommendations()}
+        onToggleLike={handleToggleLike}
+        onAddToPlaylist={handleAddToPlaylist}
+        onCreatePlaylist={createPlaylist}
+        onEnqueue={enqueue}
+        onStartRadio={(t) => void handleStartSongRadio(t)}
+        onPlayTrack={playSong}
+        onPause={pause}
+        onSleepTimerEnd={() => {
+          sleepTimerHaltedRef.current = true;
+        }}
+        setTab={setTab}
+        onOpenArtist={openArtist}
+        onOpenPodcastShow={openPodcastShow}
+        showToast={(msg, durationMs = 3000) => {
+          setMessage(msg);
+          setTimeout(() => setMessage(null), durationMs);
+        }}
+        equalizerSettings={player.equalizerSettings}
+        onEqualizerPresetChange={player.setEqualizerPreset}
+        onBandGainChange={player.setBandGain}
+        onToggleEqualizer={player.toggleEqualizer}
+        onCrossfadeChange={player.setCrossfadeDuration}
+        onAudioQualityChange={player.setAudioQuality}
+        onSpatialModeChange={player.setSpatialMode}
+        userId={auth.userId}
+        userEmail={auth.email}
+        userProfile={auth.profile}
+        isCloudAuth={auth.isCloudAuth}
+        onUpdateProfile={auth.updateProfile}
+        onUpdatePassword={auth.updatePassword}
+        onSignOut={auth.signOut}
+        guestPromptOpen={guestPromptOpen}
+        setGuestPromptOpen={setGuestPromptOpen}
+        guestPromptDetails={guestPromptDetails}
+        updateRelease={updateRelease}
+        setUpdateRelease={setUpdateRelease}
+        showUpdateModal={showUpdateModal}
+        setShowUpdateModal={setShowUpdateModal}
+        dismissedUpdateBannerVersion={dismissedUpdateBannerVersion}
+        setDismissedUpdateBannerVersion={setDismissedUpdateBannerVersion}
+        appVersion={appVersion}
+        onOpenInstallApp={handleOpenInstallApp}
+        showFeedbackSheet={showFeedbackSheet}
+        feedbackManualMode={feedbackManualMode}
+        onCloseFeedbackSheet={() => {
+          setShowFeedbackSheet(false);
+          setFeedbackManualMode(false);
+        }}
+        onExitFeedbackSheet={() => {
+          setShowFeedbackSheet(false);
+          setFeedbackManualMode(false);
+          void App.exitApp();
+        }}
+        onOpenFeedbackManual={() => {
+          setFeedbackManualMode(true);
+          setShowFeedbackSheet(true);
+        }}
+        showWebFeedbackPrompt={showWebFeedbackPrompt}
+        isNewListener={history.length <= 5 && likes.length <= 3}
+        onDismissWebFeedbackPrompt={() => setShowWebFeedbackPrompt(false)}
+        jamSession={jam.session}
+        jamParticipant={jam.participant}
+        jamParticipants={jam.participants}
+        jamQueue={jam.queue}
+        jamIsHost={jam.isHost}
+        jamIsConnecting={jam.isConnecting}
+        jamError={jam.error}
+        jamHostDisconnected={jam.hostDisconnected}
+        jamHostGraceSeconds={jam.hostGraceSeconds}
+        jamSkipVotes={jam.skipVotes}
+        onCreateJam={jam.createJam}
+        onJoinJam={jam.joinJam}
+        onLeaveJam={jam.leaveJam}
+        onRemoveFromQueue={jam.removeFromJamQueue}
+        onVoteToSkip={jam.voteToSkip}
+      />
 
       {/* OPTION A: FLOATING TASTE NUDGE COACHMARK (Like / Download to tune recommendations) */}
       {tasteNudge && !hasTasteNudgeBlockingOverlay && (
